@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.5.0-rc.1 · release candidate
+
+This is the first independent Studio Pro MCP candidate based on the 0.4.0 upstream source. Real-host validation is pending.
+
+### For producers
+
+- Try a four-channel routing audit without an open session. Ask `studio_guide` for enabled features, first steps in English or Russian and the location of update notes.
+- Review possible parallel routes, send loops, solo, write automation and long active insert chains. Names stay out of `live_mix_audit` by default.
+- Compare two local WAV excerpts with independent offsets, nine spectral bands, Side/Mid, phase correlation, mono loss and suggested monitoring trims.
+- Preview a single gain, pan, mute or solo move with `live_mixer_review`. The plan expires after 90 seconds and can be consumed only once.
+- Compare current levels with `live_mix_snapshot` using `action="diff"`. Independent meter readings for strips with identical names. Missing meter values remain null.
+
+### Changes to existing installations
+
+- Default MCP access is `read`. Use `review` for a guarded edit. Existing direct operations require explicit `full` mode. Script evaluation is disabled.
+- Upgrade server, device and task extension together. Requests carry the active session and expiry. The device ignores requests from other sessions and remembers the last 256 IDs. This is a reliability measure, not authentication.
+- Studio Pro 8 setup recognizes the surface timer. Windows process detection includes Studio Pro.exe. The audio setup uses a Node entry point and the Windows virtual environment layout where applicable.
+- Mix and plug-in snapshots use separate v2 folders, Unicode-safe names and atomic replacement. Song identity includes the saved file URL. Moving or renaming a project changes its snapshot namespace.
+- Volume automation uses Studio Pro 8 linear gain without a calibration sweep. Verify the gain law on other host versions. Bounce analysis requests one undo before DSP unless explicitly kept. Cleanup errors are reported.
+- Run `npm run catalog -- --check` to detect tool documentation drift. The release checker also validates the distribution manifest.
