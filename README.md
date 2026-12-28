@@ -3,7 +3,7 @@
 <p align="center"><b>Fender Studio Pro 8 · Studio One</b><br>Ask about your mix. Preview the changes. Keep control of the session.</p>
 
 <p align="center">
-  <a href="https://github.com/luvdoping/studio-pro-mcp/pull/1"><img alt="v0.6.0-rc.1" src="https://img.shields.io/badge/v0.6.0--rc.1-6840C8?style=for-the-badge"></a>
+  <a href="https://github.com/luvdoping/studio-pro-mcp/releases/tag/v0.6.0-rc.1"><img alt="v0.6.0-rc.1" src="https://img.shields.io/badge/v0.6.0--rc.1-6840C8?style=for-the-badge"></a>
   <a href="docs/TOOLS.md"><img alt="94 tools" src="https://img.shields.io/badge/94%20tools-146B81?style=for-the-badge"></a>
   <a href="ROADMAP.md"><img alt="Active development" src="https://img.shields.io/badge/Active%20development-137559?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/MIT-34384C?style=for-the-badge"></a>
@@ -14,7 +14,7 @@
 Studio Pro MCP connects an AI assistant to your DAW through a local Model Context Protocol server. Ask it to trace a vocal through the mixer, flag duplicate routes or compare two WAV exports. It starts in read-only mode.
 
 > [!NOTE]
-> **More updates are coming.** Follow [Releases](https://github.com/luvdoping/studio-pro-mcp/releases) for new versions. This is the 94-tool preview. [Check the test results](docs/VALIDATION.md) before installing.
+> **More updates are coming.** Follow [Releases](https://github.com/luvdoping/studio-pro-mcp/releases) for new versions. Version 0.6.0-rc.1 is a public pre-release with 94 tools; it is not a fully validated production build. [Check the test results](docs/VALIDATION.md) before installing.
 
 ## Start with a question
 

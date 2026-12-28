@@ -1,6 +1,6 @@
-# Integration notes · 0.6 candidate
+# Validation notes · 0.6.0-rc.1 pre-release
 
-The public 0.5 baseline has 67 tools. This branch retains all 67 and adds 26. It imports selected source files and tests without merging workstation history. The [manifest](../scripts/public-files.txt) is the source inventory.
+The public 0.5 baseline has 67 tools. This release retains all 67 and adds 27. It imports selected source files and tests without merging workstation history. The [manifest](../scripts/public-files.txt) is the source inventory.
 
 | Component | Baseline retained | Integrated behavior |
 | --- | --- | --- |

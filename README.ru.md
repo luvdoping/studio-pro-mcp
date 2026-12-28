@@ -3,7 +3,7 @@
 <p align="center"><b>Fender Studio Pro 8 · Studio One</b><br>Задавай вопросы о миксе. Проверяй правки до применения. Управляй сессией.</p>
 
 <p align="center">
-  <a href="https://github.com/luvdoping/studio-pro-mcp/pull/1"><img alt="v0.6.0-rc.1" src="https://img.shields.io/badge/v0.6.0--rc.1-6840C8?style=for-the-badge"></a>
+  <a href="https://github.com/luvdoping/studio-pro-mcp/releases/tag/v0.6.0-rc.1"><img alt="v0.6.0-rc.1" src="https://img.shields.io/badge/v0.6.0--rc.1-6840C8?style=for-the-badge"></a>
   <a href="docs/TOOLS.md"><img alt="94 команды" src="https://img.shields.io/badge/94%20%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D1%8B-146B81?style=for-the-badge"></a>
   <a href="ROADMAP.md"><img alt="В разработке" src="https://img.shields.io/badge/%D0%92%20%D1%80%D0%B0%D0%B7%D1%80%D0%B0%D0%B1%D0%BE%D1%82%D0%BA%D0%B5-137559?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/MIT-34384C?style=for-the-badge"></a>
@@ -14,7 +14,7 @@
 Studio Pro MCP связывает ИИ-ассистента со студией через локальный сервер Model Context Protocol. Попроси его проследить путь вокала до мастера, найти двойную маршрутизацию или сравнить два WAV-экспорта. По умолчанию доступно только чтение.
 
 > [!NOTE]
-> **Проект будет обновляться.** Новые версии появятся в [Releases](https://github.com/luvdoping/studio-pro-mcp/releases). Здесь тестовая версия с 94 командами. Перед установкой посмотри [результаты проверок](docs/VALIDATION.md).
+> **Проект будет обновляться.** Новые версии появятся в [Releases](https://github.com/luvdoping/studio-pro-mcp/releases). Версия 0.6.0-rc.1 — публичный предварительный релиз с 94 командами; проверка для работы на реальных проектах ещё не завершена. Перед установкой посмотри [результаты проверок](docs/VALIDATION.md).
 
 ## Что можно проверить
 

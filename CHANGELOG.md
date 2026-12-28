@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased · Session checks and recall
+## 0.6.0-rc.1 · public pre-release (2026-12-28)
+
+### New in this release
 
 - Added `live_chain_audit` with audible repeated playback, single-use approvals, isolated bypass steps, read-back and control passes. `inspector_compare` also locates spectral changes on aligned audio without toggling inserts.
 
@@ -9,14 +11,25 @@
 - Inspector now shares the nine-band WAV image, midrange focus, true peak and non-boosting listening trims. Seven legacy bands remain available.
 - Added rhythmic stem consensus, repeated-pulse tempo refinement, drums-only analysis and semitone-boundary warnings.
 
-## 0.6.0-rc.1 · integration candidate, unreleased
+### Earlier integration work included in this release
 
-- 91 MCP tools, including 31 in read mode and one additional guarded review tool. No evaluation tool. Existing 0.5 snapshots and WAV comparisons stay available.
+- The integration first introduced 91 tools; subsequent diagnostics bring the release to 94. All 67 tools from the 0.5 candidate are retained. Evaluation is disabled. Existing 0.5 snapshots and WAV comparisons stay available.
 - Added Windows Inspector source, local analysis service, IPC, window comparisons with alignment rejection, Control Link scans and edits, automation and conditional Serum factory loading.
 - Added export versions, matched sections, vocal diagnostics, harmonic estimates, routing and gain plans, MIDI part creation and groove controls.
 - Protocol 2 binds commands to a live document. Use matching bridge and Edit Tasks sources for edits. Refresh channel selectors after mixer changes. Some full-mode actions now require `confirm=true`. MCP archival defaults to copy. Explicit move removes the original.
 - Fixed early timer callbacks with a monotonic deadline. A controlled clock tests both sides of the delay. Preserved long bounce waits, undo checks, track timebase conversion and matching meter indexes.
 - [Windows installation](docs/WINDOWS.md) · [Validation scope](docs/VALIDATION.md) · [Next tests](ROADMAP.md)
+
+### Русский · что нового
+
+- 94 инструмента вместо 67: 32 в режиме чтения, 33 в review и 94 в full.
+- Windows Audio Inspector: сборка VST3 и анализатора из исходников, измерения PRE/POST, девять частотных полос, моносовместимость, true peak, компенсация громкости и безопасное выравнивание.
+- `live_chain_audit`: последовательные тесты обхода до четырёх вставок на одном участке, с восстановлением обработки и контрольными проходами. `live_session_check` и `inspector_preflight` проверяют состояние сессии и измерительных точек.
+- Управление доступными параметрами VST3, условная поддержка Serum 2, автоматизация, проверяемые изменения маршрутизации, версии экспортов и сравнение миксов.
+- Анализ тональности, аккордов, BPM, отклонения от 440 Гц и отдельных вокальных файлов; создание и редактирование MIDI, анализ грува.
+- Восстановление микса требует предпросмотра и одноразового плана. Обновляйте сервер, мост и Edit Tasks вместе после резервного копирования.
+
+Это предварительный релиз, а не обещание полной совместимости. В реальной Windows DAW проверены чтение, измерение известного ослабления, восстановление нескольких параметров и отрицательный контроль цепочки. Полноценная проверка звучащей вокальной цепочки, новых компонентов в сборе, длительной стабильности ASIO и macOS остаётся в плане.
 
 ## 0.5.0-rc.1 · release candidate
 
