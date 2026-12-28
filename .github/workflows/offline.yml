@@ -19,6 +19,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci --no-audit --no-fund
+      - name: Run Node-only suite before installing optional audio dependencies
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: npm test
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

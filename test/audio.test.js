@@ -129,15 +129,17 @@ test('analyzeTrack: restores the loop range the bounce moved, after the undo', a
 });
 
 test('analyzeTrack: undoes a bounce that failed partway, but not one that never ran', async () => {
+  // A failed bounce must never invoke analysis, even on a host without Python.
+  const doAnalyze = async () => assert.fail('analyzed a failed bounce');
   const partial = [];
   const late = Object.assign(new Error('bridge timed out'), { bounced: true });
   await assert.rejects(analyzeTrack(async (op) => (partial.push(op), reply(op)), { track: 'Gtr' },
-    { doBounce: async () => { throw late; } }), /timed out/);
+    { doAnalyze, doBounce: async () => { throw late; } }), /timed out/);
   assert.ok(partial.includes('undo'), 'the edit that happened is undone');
 
   const early = [];
   await assert.rejects(analyzeTrack(async (op) => (early.push(op), reply(op)), { track: 'Gtr' },
-    { doBounce: async () => { throw new Error('no events to bounce'); } }), /no events/);
+    { doAnalyze, doBounce: async () => { throw new Error('no events to bounce'); } }), /no events/);
   assert.ok(!early.includes('undo'), 'no undo when nothing was bounced (it would undo the user\'s own edit)');
 });
 
