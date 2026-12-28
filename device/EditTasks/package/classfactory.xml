@@ -9,6 +9,7 @@
 		name="MCP Edit"
 		sourceFile="McpEdit.js"
 		functionName="createMcpEdit">
+		<Attribute id="allowEmptyParts" value="1"/>
 	</ScriptClass>
 	<!-- Expected as "Track/MCP Track Edit", like the built-in TrackEdit tasks. -->
 	<ScriptClass

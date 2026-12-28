@@ -16,3 +16,12 @@ Studio Pro MCP is intended for a trusted, single-user workstation. It uses local
 For a security problem, use GitHub's private vulnerability report option if available. Otherwise request a private contact channel without including details in public. If a secret was exposed, revoke it before discussing remediation.
 
 Before publishing code, inspect the full staged diff and release inventory. The included checks block common mistakes. Human review is still needed for embedded data, unusual formats and repository history.
+
+## Windows integration
+
+- The Inspector uses local shared memory, pipes, heartbeat metadata, temporary PCM and optional retained WAV. Stop an unused resident process. Inspect and manually remove stale transfers after a crash. Never attach a mailbox or a capture folder to an issue.
+- All Inspector tools are in full mode. Analysis may launch the helper and use disk. Saving audio requires explicit confirmation. Read and review also block editor scans and plot output. Control Link can change focus even during a preview.
+- Desktop export and Serum helpers may operate windows, use keyboard input or produce diagnostic screenshots. Close unrelated dialogs first and use a disposable session. Check the active document, destination, disk space and overwrite prompts. An export version may include full paths and notes.
+- Use one writer per archive. Choose copy to retain originals. Never rely on partial preset data or mixer snapshots to recover an entire song. Treat automation and bounce as destructive.
+- Keep one MCP client per device. Requests expire and carry session and document IDs. Protocol 1 supports only limited reads. Install the matching protocol 2 bridge before editing. The evaluation endpoint is disabled even if a legacy configuration enables it.
+- Run `npm run check:release -- --history` on a full clone. This checks reachable text and common credential patterns. Also inspect the proposed Git diff and the public inventory.

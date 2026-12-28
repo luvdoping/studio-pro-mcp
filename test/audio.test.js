@@ -77,15 +77,15 @@ test('on Windows: runs the WASAPI loopback capturer (no --pid), warns on near-si
   const r = await capture(bridge({ playing: true }).call, { seconds: 2, out: join(tmpdir(), 'w.wav') }, win(runs, { file: join(tmpdir(), 'w.wav'), frames: 96000, peakDb: -6 }));
   assert.deepEqual(runs[0], [process.execPath, '--seconds', '2', '--out', join(tmpdir(), 'w.wav'), '--rate', '48000']);
   assert.ok(!runs[0].includes('--pid'), 'the WASAPI capturer loops back a device, not a process');
-  assert.equal(r.warning, undefined, 'no warning when the capture has signal');
-  assert.equal(r.recommend, undefined, 'no bounce recommendation when the capture has signal');
+  assert.equal(r.verifiedDaw,false);
+  assert.equal(r.recommend,'bounce');
   // Near-silence -> the ASIO-bypass hint plus a structured recommendation to bounce.
   const quiet = await capture(bridge({ playing: true }).call, { seconds: 2, out: join(tmpdir(), 'q.wav') }, win([], { file: join(tmpdir(), 'q.wav'), frames: 96000, peakDb: -144 }));
   assert.match(quiet.warning, /ASIO/);
   assert.equal(quiet.recommend, 'bounce');
 });
 
-const reply = op => op === 'song' ? {fileUrl:'file:///test.song'} : op==='undo' ? {done:1} : {};
+const reply = op => op === 'song' ? {fileUrl:'file:///test.song',transport:{playing:false,recording:false}} : op==='tracks' ? [] : op==='undo' ? {done:1} : {};
 test('analyzeTrack: undoes the bounce and analyzes the rendered wav', async () => {
   const calls = [];
   const call = async (op) => { calls.push(op); return reply(op); };
@@ -156,12 +156,12 @@ test('audioCapabilities: macOS taps the process; Windows depends on a loopback e
   assert.equal(mac.captureBackend, 'coreaudio-process-tap');
   assert.equal(mac.recommended, 'capture');
 
-  // Windows with an endpoint -> capture is a candidate (ASIO still verified at runtime).
+  // Windows with an endpoint -> capture is diagnostic only.
   const withEp = await audioCapabilities({
     platform: 'win32', py: process.execPath, cap: process.execPath,
     run: async () => ({ loopbackEndpoints: ['Speakers'], defaultSpeaker: 'Speakers' }),
   });
-  assert.deepEqual([withEp.recommended, withEp.canCapture, withEp.loopbackEndpoints], ['capture', true, ['Speakers']]);
+  assert.deepEqual([withEp.recommended, withEp.canCapture, withEp.loopbackEndpoints], ['bounce', true, ['Speakers']]);
 
   // Windows with no endpoint (e.g. RDP with nothing capturable) -> bounce.
   const noEp = await audioCapabilities({
@@ -177,7 +177,7 @@ test('audioCapabilities: macOS taps the process; Windows depends on a loopback e
 
 test('analyzer: known answers for a sine, an anti-phase copy and a wide bass', { skip: !existsSync(python) && 'run npm run build:audio' }, async () => {
   // Forward slashes so the path embeds cleanly in the Python source; on Windows a
-  // raw "C:\\Profiles\\..." would be read as string escapes (\U -> unicodeescape error).
+  // raw "C:\\Users\\..." would be read as string escapes (\U -> unicodeescape error).
   const dir = mkdtempSync(join(tmpdir(), 's1mcp-audio-')).replace(/\\/g, '/');
   execFileSync(python, ['-c', `
 import numpy as np, soundfile as sf

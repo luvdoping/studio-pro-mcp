@@ -30,7 +30,7 @@ test('startup writes status.json (with the BOM Studio One writes)', () => {
   const { host, bridge } = setup();
   assert.ok(host.client.raw('status.json').startsWith('﻿'));
   const s = host.client.read('status.json');
-  assert.equal(s.protocol, 1);
+  assert.equal(s.protocol, 2);
   assert.equal(s.session, bridge.session);
   assert.match(s.session, /^[0-9a-f]{32}$/);
   assert.equal(s.allowEval, false);
@@ -144,8 +144,10 @@ test('expired, replayed and previous-session messages cannot run after another r
     host.client.write('request.json',{id,op:'command',args:{category:'Transport',name:'Start'},...extra});
     bridge.tick();
   };
-  run('expired',{expiresAt:1});
-  assert.match(host.client.read('response.json').error,/expired/);
+  run('expired',{expires:1});
+  assert.equal(host.client.read('response.json'),null);
+  run('wrongDoc',{document:'previous'});
+  assert.equal(host.client.read('response.json'),null);
   run('old',{session:'previous'});
   assert.equal(host.executed.length,0);
   run('first');

@@ -165,6 +165,35 @@ function mcpMatch(note, filter, offset) {
 	return true;
 }
 
+function mcpResolveTargetRegion(context, notes) {
+	if (notes && notes.length && notes[0] && notes[0].region) return notes[0].region;
+	if (!context) return null;
+	if (context.activeRegion) return context.activeRegion;
+	if (context.region) return context.region;
+	if (context.part) return context.part;
+	var regs = context.regions;
+	if (regs) {
+		if (typeof regs.length === "number" && regs.length > 0 && regs[0]) return regs[0];
+		if (mcpHas(regs, "createIterator")) {
+			var rit = regs.createIterator();
+			if (rit && mcpHas(rit, "next")) {
+				var first = rit.next();
+				if (first) return first;
+			}
+		}
+	}
+	return null;
+}
+
+function mcpContextKeys(context) {
+	var keys = [];
+	if (!context) return keys;
+	try {
+		for (var k in context) if (keys.length < 30) keys.push(k);
+	} catch (_) {}
+	return keys;
+}
+
 function mcpApply(context, ops, parts) {
 	var fns = context.functions;
 	var notes = [];
@@ -176,7 +205,8 @@ function mcpApply(context, ops, parts) {
 	}
 	var applied = [];
 	var errors = [];
-	var regions = mcpRegions(notes, parts, context.activeRegion);
+	var targetRegion = mcpResolveTargetRegion(context, notes);
+	var regions = mcpRegions(notes, parts, targetRegion);
 	function report() {
 		var out = [];
 		for (var g = 0; g < regions.length; g++) {
@@ -253,10 +283,13 @@ function mcpApply(context, ops, parts) {
 				for (var e = 0; e < hit.length; e++) { fns.deleteEvent(hit[e]); gone.push(hit[e]); count++; }
 				break;
 			case "add":
-				var region = notes.length && notes[0].region ? notes[0].region : context.activeRegion;
+				var region = targetRegion || (notes.length && notes[0].region ? notes[0].region : null);
 				var Ra = null;
 				for (var ra = 0; ra < regions.length; ra++) if (regions[ra].region === region) Ra = regions[ra];
-				if (!region || !Ra || !mcpHas(fns, "createEvent") || !mcpHas(fns, "insertEvent")) { errors.push("add: no part to add to"); break; }
+				if (!region || !Ra || !mcpHas(fns, "createEvent") || !mcpHas(fns, "insertEvent")) {
+					errors.push("add: no part to add to (activeRegion=" + typeof (context && context.activeRegion) + ", contextKeys=" + mcpContextKeys(context).join(",") + ")");
+					break;
+				}
 				var list = op.notes && op.notes.length ? op.notes : [];
 				for (var f = 0; f < list.length; f++) {
 					var spec = list[f];

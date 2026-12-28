@@ -339,6 +339,8 @@ def main():
         if a.reference:
             ref, ref_curves = measure(a.reference, None, a.segment)
             m["comparison"] = compare(m, ref)
+        from sections import report
+        m["matchedSections"] = report(a.file, a.reference, spec, a.segment, BANDS, bandpass)
         if a.plot:
             plot(a.plot, m, curves, ref, ref_curves)
             m["plot"] = a.plot

@@ -29,11 +29,15 @@ for (const mode of ['read','review','full']) test('stdio tool boundaries in '+mo
   assert.equal(guide.enabled,names.length);
   assert.deepEqual(guide.tools.filter(t=>t.enabled).map(t=>t.name),names);
   assert.equal(names.includes('live_eval'),false);
-  for(const name of ['live_set_channel','live_save','live_command','audio_capture','audio_analyze_track','live_edit_notes'])
+  for(const name of ['live_plugin_knobs_scan','live_plugin_knob','live_plugin_preset','inspector_analyze','inspector_bind','live_route_plan','live_set_channel','live_save','live_command','audio_capture','audio_analyze_track','live_edit_notes'])
     assert.equal(names.includes(name),mode==='full');
   assert.equal(names.includes('live_mixer_review'),mode!=='read');
   assert.deepEqual(await run('studio_demo'),demo());
+  for (const n of ['audio_harmonic_audit','live_routing','audio_mixdown_versions','vocal_analyze']) assert.ok(names.includes(n));
   if (mode!=='full') {
+    const scan=await client.callTool({name:'live_inserts',arguments:{settings:true,channel:'Stem'}});
+    assert.equal(scan.isError,true);
+    assert.match(scan.content[0].text,/full mode/);
     const result=await client.callTool({name:'live_save',arguments:{}}).catch(e=>({isError:true}));
     assert.equal(result.isError,true);
   }
@@ -77,6 +81,7 @@ function fixture(channels=[{label:'Stem'}]){
     host.client.write('request.json',{id:String(++id),op,args});
     component.paramChanged(params[0]);
     const r=host.client.read('response.json');
+    if (r.id!==String(id)) throw new Error('Document changed before dispatch');
     if (!r.ok) throw new Error(r.error);
     return r.result;
   }
@@ -85,9 +90,9 @@ function fixture(channels=[{label:'Stem'}]){
     if (session!==opts.session) throw new Error('Bridge session changed.');
     return request(op,args);
   },()=>opts,()=>clock);
-  return {review,opts,request,strip:mixer.elements[0].params,doc,expire(){clock+=91000;}};
+  return {review,opts,request,mixer,strip:mixer.elements[0].params,doc,expire(){clock+=91000;}};
 }
-const selector={label:'Stem',index:0,kind:'unknown'};
+const selector={label:'Stem',index:0,kind:'track'};
 const preview={preview:true,field:'volume',value:.5,selector};
 test('real bridge code checks preview twice, writes once and verifies read-back',async()=>{
   const {review,strip}=fixture();
@@ -100,22 +105,27 @@ test('real bridge code checks preview twice, writes once and verifies read-back'
   assert.equal(strip.volume,.5);
   await assert.rejects(review(commit),/expired/);
 });
-test('review refuses automation, duplicate labels, stale selectors and invalid ranges',async()=>{
+test('review refuses automation, ambiguous identifiers, stale selectors and invalid ranges',async()=>{
   await assert.rejects(fixture([{label:'Stem',automationMode:4}]).review(preview),/automation/);
-  await assert.rejects(fixture([{label:'Stem'},{label:'Stem'}]).review(preview),/ambiguous/);
+  const f=fixture([{label:'Stem'},{label:'Stem'}]);
+  await assert.rejects(f.review({...preview,selector:{label:'Stem',kind:'track'}}),/ambiguous|Invalid/);
+  const {ticket}=await f.review({...preview,selector:{...selector,index:1}});
+  await f.review({confirm:true,ticket});
+  assert.equal(f.strip.volume,1);
+  assert.equal(f.mixer.elements[1].params.volume,.5);
   for (const change of [{index:3},{kind:'bus'}])
     await assert.rejects(fixture().review({...preview,selector:{...selector,...change}}),/stale/);
   await assert.rejects(fixture().review({...preview,field:'mute',value:.5}),/Invalid/);
 });
 test('device refuses mixer changes that raced the second read',()=>{
   const {request,opts,strip}=fixture(),song=request('song');
-  const args={...preview,title:song.title,fileUrl:song.fileUrl,session:opts.session,automation:'off',before:1,until:Date.now()+10000};
+  const args={...preview,title:song.title,fileUrl:song.fileUrl,session:opts.session,document:opts.document,automation:'off',before:1,until:Date.now()+10000};
   strip.volume=.7;
   assert.throws(()=>request('checkedMixer',args),/mixer changed/);
   assert.equal(strip.volume,.7);
 });
 test('stale approvals fail after expiry, session or song switch, or manual change',async()=>{
-  for (const change of [f=>f.expire(),f=>f.opts.session='changed',f=>f.strip.volume=.7,
+  for (const change of [f=>f.expire(),f=>f.opts.document='changed',f=>f.opts.session='changed',f=>f.strip.volume=.7,
     f=>f.doc.urls['://studioapp/DocumentManager'].activeDocument.path.url='file:///other.song']){
     const f=fixture(),{ticket}=await f.review(preview);
     change(f);
@@ -132,7 +142,7 @@ test('refuse invalid automation without calibration or writes',async()=>{
   await assert.rejects(writeAutomation(call,{channel:'Stem',points:[{at:0,db:-6},{at:1,db:11}]}),/point 2/);
 });
 test('an unacknowledged undo is reported and prevents further analysis',async()=>{
-  const call=async op=>op==='song'?{fileUrl:'file:///example.song'}:{done:0};
+  const call=async op=>op==='song'?{fileUrl:'file:///example.song',transport:{playing:false,recording:false}}:op==='tracks'?[]:{done:0};
   await assert.rejects(analyzeTrack(call,{track:'Stem'},{
     doBounce:async()=>({wav:'example.wav'}),doAnalyze:async()=>assert.fail('Analyzed before undo')
   }),/Undo was not confirmed/);

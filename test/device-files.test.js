@@ -76,3 +76,39 @@ test('each mixer channel strip carries inserts and sends sub-banks', () => {
   const strip = [...walk(bank)].find((n) => n.tag === 'Strip' && kids(n, 'Bank').length);
   assert.deepEqual(kids(strip, 'Bank').map((b) => [b.attrs.target, b.attrs.name]), [['Inserts', 'inserts'], ['Sends', 'sends']]);
 });
+
+test('device supports Auto-Fill and maps 64 pageable knobs in GenericMapping', () => {
+  assert.equal(device.attrs.autoMappingSupported, '1');
+  const knobsLoop = [...walk(surface)].find((n) => n.tag === 'foreach' && n.attrs.variable === '$k' && n.attrs.count === '64');
+  assert.ok(knobsLoop, '64-knob foreach in Controls');
+  const ctl = kids(knobsLoop, 'Control')[0];
+  assert.equal(ctl.attrs.name, 'knob[$k]');
+  assert.match(ctl.attrs.options, /\bpublic\b/);
+  assert.match(ctl.attrs.options, /\bpageable\b/);
+  const gm = [...walk(surface)].find((n) => n.tag === 'GenericMapping');
+  assert.ok(gm, '<GenericMapping> present');
+  const gmLoop = [...walk(gm)].find((n) => n.tag === 'foreach' && n.attrs.count === '64');
+  assert.ok(gmLoop, '64-knob foreach in GenericMapping');
+});
+
+test('surface has 50ms bridgePoll timer and 20ms autoRunner timer handled in BridgeComponent.js', () => {
+  const globalBlock = kids(kids(surface, 'Mappings')[0], 'Global')[0];
+  const timers = kids(globalBlock, 'Timer');
+  const pollTimer = timers.find((t) => t.attrs.onTick === 'onTick_bridgePoll');
+  assert.ok(pollTimer, '<Timer onTick="onTick_bridgePoll"/> present');
+  assert.equal(pollTimer.attrs.interval, '50');
+  const autoTimer = timers.find((t) => t.attrs.onTick === 'onTick_autoRunner');
+  assert.ok(autoTimer, '<Timer onTick="onTick_autoRunner"/> present');
+  assert.equal(autoTimer.attrs.interval, '20');
+  assert.match(read('BridgeComponent.js'), /onTick_autoRunner\s*\(/);
+});
+
+test('MCP Edit task declares allowEmptyParts="1" in classfactory.xml', () => {
+  const cfXml = parseXml(read('../EditTasks/package/classfactory.xml'));
+  const mcpEditClass = kids(cfXml, 'ScriptClass').find((c) => c.attrs.name === 'MCP Edit');
+  assert.ok(mcpEditClass, 'MCP Edit ScriptClass present');
+  assert.equal(mcpEditClass.attrs.subCategory, 'MusicEdit');
+  const allowAttr = kids(mcpEditClass, 'Attribute').find((a) => a.attrs.id === 'allowEmptyParts');
+  assert.ok(allowAttr, '<Attribute id="allowEmptyParts"/> present');
+  assert.equal(allowAttr.attrs.value, '1');
+});

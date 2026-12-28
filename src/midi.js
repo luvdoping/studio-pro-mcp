@@ -17,6 +17,12 @@ export const VIRTUAL_PORT = process.env.STUDIO_ONE_MCP_VIRTUAL_PORT || 'studio-o
 const canVirtual = process.platform === 'darwin' && !process.env.STUDIO_ONE_MCP_MIDI_PORT;
 const SOCKET = join(dataDir, 'doorbell.sock');
 
+let unavailableError;
+let unavailableUntil = 0;
+export function resetMidiCache() {
+  unavailableError = undefined;
+  unavailableUntil = 0;
+}
 let mode = null; // 'port' (an existing bus) or 'virtual'
 let output = null; // the MIDI output this process presses on
 let relay = null; // in virtual mode without the port: a socket to the server that has it
@@ -38,6 +44,7 @@ function press(out) {
 
 function open() {
   if (mode) return;
+  if (unavailableError && Date.now() < unavailableUntil) throw unavailableError;
   const midi = loadMidi();
   let out;
   try { out = new midi.Output(); }
@@ -61,11 +68,13 @@ function open() {
   }
   out.closePort?.();
   if (!canVirtual) {
-    throw new Error(
+    unavailableError = new Error(
       `No MIDI output matching "${PORT}" (found: ${names.join(', ') || 'none'}). ` +
         'On macOS enable Audio MIDI Setup → IAC Driver → "Device is online", and set the MCP Bridge ' +
         "device's Receive From to that bus. Override with STUDIO_ONE_MCP_MIDI_PORT.",
     );
+    unavailableUntil = Date.now()+60000;
+    throw unavailableError;
   }
   mode = 'virtual';
   claim();

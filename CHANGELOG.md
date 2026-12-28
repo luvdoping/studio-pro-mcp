@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0-rc.1 · integration candidate, unreleased
+
+- 91 MCP tools, including 31 in read mode and one additional guarded review tool. No evaluation tool. Existing 0.5 snapshots and WAV comparisons stay available.
+- Added Windows Inspector source, local analysis service, IPC, window comparisons with alignment rejection, Control Link scans and edits, automation and conditional Serum factory loading.
+- Added export versions, matched sections, vocal diagnostics, harmonic estimates, routing and gain plans, MIDI part creation and groove controls.
+- Protocol 2 binds commands to a live document. Use matching bridge and Edit Tasks sources for edits. Refresh channel selectors after mixer changes. Some full-mode actions now require `confirm=true`. MCP archival defaults to copy. Explicit move removes the original.
+- Fixed early timer callbacks with a monotonic deadline. A controlled clock tests both sides of the delay. Preserved long bounce waits, undo checks, track timebase conversion and matching meter indexes.
+- [Windows installation](docs/WINDOWS.md) · [Validation scope](docs/VALIDATION.md) · [Next tests](ROADMAP.md)
+
 ## 0.5.0-rc.1 · release candidate
 
 This is the first independent Studio Pro MCP candidate based on the 0.4.0 upstream source. Real-host validation is pending.

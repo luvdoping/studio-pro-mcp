@@ -1,0 +1,170 @@
+"""Bounded analyzer windows. Never opens a device or controls transport."""
+import json
+import sys
+import os
+import numpy as np
+import soundfile as sf
+from scipy import signal
+import pyloudnorm as pyln
+from sections import events
+
+EDGES = [20, 60, 200, 500, 2000, 5000, 10000, 20000]
+NAMES = ['sub', 'bass', 'lowMid', 'mid', 'presence', 'sibilance', 'air']
+
+
+def db(x):
+    return 20*np.log10(np.maximum(x, 1e-12))
+
+
+def rms(x):
+    return np.sqrt(np.mean(x*x))
+
+
+def stereo(x):
+    if x.shape[1] == 1 or rms(x) < 1e-10:
+        return dict(correlation=None, monoLossDb=None)
+    l, r = x.T
+    den = rms(l)*rms(r)
+    return dict(correlation=float(np.mean(l*r)/den) if den > 1e-18 else None,
+                monoLossDb=float(db(rms(x))-db(rms(x.mean(axis=1)))))
+
+
+def metrics(x, sr, mode='compare'):
+    level = pyln.Meter(sr).integrated_loudness(x)
+    peak = float(db(np.abs(x).max()))
+    out = dict(frames=len(x), peakDbfs=peak, rmsDbfs=float(db(rms(x))),
+               crestDb=peak-float(db(rms(x))) if rms(x)>1e-10 else None,
+               lufs=float(level) if np.isfinite(level) else None,
+               clippedSamples=int((np.abs(x)>=1).sum()))
+    if mode in ('compare','spectrum','capture'):
+        bands = {}
+        for name, lo, hi in zip(NAMES, EDGES, EDGES[1:]):
+            sos = signal.butter(4, [lo,hi], fs=sr, output='sos', btype='bandpass')
+            y = signal.sosfilt(sos,x,axis=0)
+            bands[name] = dict(rmsDb=float(db(rms(y))),
+                               crestDb=float(db(abs(y).max()/rms(y))) if rms(y)>1e-10 else None)
+        out['bands'] = bands
+    if mode in ('compare','stereo','capture'):
+        low = signal.sosfilt(signal.butter(4,120,fs=sr,output='sos'),x,axis=0)
+        out.update(stereo=stereo(x), low120=stereo(low))
+    if mode in ('compare','sibilance','capture'):
+        out['events'] = events(x,sr,0)
+    return out
+
+
+def align(a,b,sr):
+    # Positive lag means POST is delayed. Normalize over equal-length overlap.
+    n = len(a)
+    k = min(8192,n//4)
+    i = np.arange(-k,k+1)
+    x,y = a-a.mean(axis=0),b-b.mean(axis=0)
+    def energy(z, lag):
+        c = np.r_[0,np.cumsum((z*z).sum(axis=1))]
+        return c[n+np.minimum(lag,0)]-c[np.maximum(lag,0)]
+    cc = sum(signal.correlate(v,u,method='fft')[n-1-k:n+k] for u,v in zip(x.T,y.T))
+    corr = np.abs(cc)/np.sqrt(np.maximum(energy(x,-i)*energy(y,i),1e-24))
+    idx = np.argmax(corr)
+    lag = int(i[idx])
+    p,q = max(0,-lag),max(0,lag)
+    size = n-abs(lag)
+    alt = corr[abs(i-lag)>max(8,int(sr*.001))].max()
+    # Independent agreement in both halves rules out single transients and drift.
+    agreement = []
+    for u,v in zip(np.array_split(x[p:p+size],2),np.array_split(y[q:q+size],2)):
+        agreement.append(np.sign(cc[idx])*np.mean(u*v)/max(rms(u)*rms(v),1e-18))
+    score = min(1.,corr[idx],(corr[idx]-alt)/.12,*agreement)
+    if abs(lag)==k or min(rms(x),rms(y))<1e-6:
+        score = 0
+    return lag,float(max(0,score)),float(np.sign(cc[idx]))
+
+
+def reduction(a,b,sr):
+    # Relative attenuation versus quieter active frames, independent of fixed makeup.
+    step = round(.05*sr)
+    def levels(x):
+        z=x[:len(x)//step*step].reshape(-1,step*x.shape[1])
+        return db(np.sqrt(np.mean(z*z,axis=1)))
+    x,y = levels(a),levels(b)
+    active = (x>max(-70,x.max()-35)) & (y>-90)
+    x,y=x[active],y[active]
+    if len(x)<8 or np.ptp(x)<3:
+        return None
+    gain=y-x
+    base=np.median(gain[x<=np.percentile(x,25)])
+    gr=base-gain
+    return dict(baselineGainDb=float(base), loudAttenuationDb=float(np.median(gr[x>=np.percentile(x,75)])),
+                p95AttenuationDb=float(np.percentile(gr,95)), activeWindows=len(x),windowMs=50)
+
+
+def compare(a,b,sr,ends,limit):
+    positioned = None not in ends
+    if positioned:
+        end=min(ends)
+        a,b=[z[:len(z)-(e-end)] if e-end<len(z) else z[:0] for z,e in zip((a,b),ends)]
+    n=min(len(a),len(b),limit+8192)
+    result=dict(positioned=positioned,alignmentConfidence=0, effectiveGR=None,
+                positionDeltaFrames=ends[1]-ends[0] if positioned else None)
+    if n<sr*.5 or a.shape[1]!=b.shape[1]:
+        return dict(result, refusal='insufficient overlap or channel mismatch')
+    a,b=a[-n:],b[-n:]
+    lag,score,polarity=align(a,b,sr)
+    result.update(alignmentConfidence=score,residualLagFrames=lag,polarity=polarity)
+    if score<.75:
+        return dict(result,refusal='ambiguous, silent or incoherent signal')
+    m=n-abs(lag)
+    a=a[max(0,-lag):max(0,-lag)+m][-limit:]
+    b=b[max(0,lag):max(0,lag)+m][-limit:]
+    if len(a)<sr*.5:
+        return dict(result,refusal='short aligned interval')
+    pre,post=metrics(a,sr),metrics(b,sr)
+    result.update(pre=pre,post=post)
+    if None in (pre['lufs'],post['lufs']):
+        return dict(result,refusal='below loudness gate')
+    trim=pre['lufs']-post['lufs']
+    def delta(k,field):
+        x,y=pre[k][field],post[k][field]
+        return y-x if None not in (x,y) else None
+    bands={k:post['bands'][k]['rmsDb']+trim-pre['bands'][k]['rmsDb']
+           for k in NAMES if min(pre['bands'][k]['rmsDb'],post['bands'][k]['rmsDb'])>-100}
+    flags=[]
+    if post['clippedSamples']: flags.append('post_full_scale')
+    if polarity<0: flags.append('polarity_reversed')
+    if (post['low120']['monoLossDb'] or 0)>3: flags.append('low_mono_loss')
+    if bands.get('sibilance',0)>2: flags.append('5_10k_boost')
+    if post['crestDb']-pre['crestDb'] < -3: flags.append('crest_reduced_over_3dB')
+    result.update(postTrimDb=trim, matchedBandDeltaDb=bands, audit=flags,
+                  crestDeltaDb=post['crestDb']-pre['crestDb'],
+                  stereoDelta={k:{f:delta(k,f) for f in pre[k]} for k in ('stereo','low120')},
+                  effectiveGR=reduction(a,b,sr))
+    if result['effectiveGR'] is None:
+        result['refusal']='insufficient dynamic range or active windows for relative GR'
+    return result
+
+
+def main(spec):
+    sr=spec['rate']
+    limit=round(sr*spec['seconds'])
+    pcm=np.fromfile(spec['path'],dtype='<f4').astype(float)
+    if not np.isfinite(pcm).all() or len(pcm)==0 or abs(pcm).max()>1e8:
+        raise ValueError('invalid audio')
+    tracks=[]
+    for frames,ch in spec['sizes']:
+        count=frames*ch
+        tracks.append(pcm[:count].reshape(frames,ch))
+        pcm=pcm[count:]
+    if len(pcm): raise ValueError('window size mismatch')
+    if len(tracks)==2:
+        return compare(*tracks,sr,spec['ends'],limit)
+    x=tracks[0][-limit:]
+    if len(x)<sr*.5: raise ValueError('play at least 0.5 seconds')
+    result=metrics(x,sr,spec['mode'])
+    if spec['mode']=='capture':
+        path=spec['path'][:-4]+'.wav'
+        sf.write(path+'.tmp',x,sr,format='WAV',subtype='FLOAT')
+        os.replace(path+'.tmp',path)
+        result['path']=path
+    return result
+
+
+if __name__=='__main__':
+    print(json.dumps(main(json.load(sys.stdin)),allow_nan=False))

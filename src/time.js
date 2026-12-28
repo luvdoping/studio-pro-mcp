@@ -13,6 +13,8 @@ export async function toSeconds(call, at) {
 }
 
 export async function manyToSeconds(call, list) {
+  if (list.some(x => !(Number.isFinite(x) && x >= 0) && !(typeof x === 'string' && /^\d+(\.\d+){0,3}$/.test(x))))
+    throw new Error('position must be seconds or bars');
   if (list.every((x) => typeof x === 'number')) return list;
   const { transport } = await call('song');
   if (transport.playing) throw new Error('stop playback first, or give positions in seconds: bars are converted by moving the playhead');

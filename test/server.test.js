@@ -53,14 +53,16 @@ async function call(name, args = {}) {
 test('exposes the song, live and audio tools', async () => {
   const names = (await client.listTools()).tools.map((t) => t.name).sort();
   assert.deepEqual(names, [
-    'audio_analyze', 'audio_analyze_track', 'audio_capabilities', 'audio_capture', 'audio_compare_windows',
-    'live_add_bus', 'live_add_instrument_track', 'live_add_marker', 'live_add_plugin', 'live_add_send', 'live_add_track', 'live_arranger', 'live_bounce', 'live_bypass_insert', 'live_changes', 'live_channels', 'live_command', 'live_delete_marker',
-    'live_edit_events', 'live_edit_notes', 'live_events', 'live_inserts', 'live_list_commands', 'live_macros', 'live_markers', 'live_meters', 'live_mix_audit', 'live_mix_snapshot', 'live_mixer_review', 'live_notes', 'live_panner', 'live_plugin_params', 'live_plugin_snapshot', 'live_plugins', 'live_record', 'live_record_setup',
-    'live_redo', 'live_rename_marker', 'live_run_macro', 'live_save', 'live_select_events', 'live_select_track', 'live_sends', 'live_set_automation',
+    'audio_analyze', 'audio_analyze_track', 'audio_capabilities', 'audio_capture', 'audio_detect_chords', 'audio_detect_key', 'audio_detect_notes', 'audio_export_mixdown', 'audio_harmonic_audit', 'audio_latest_mixdown', 'audio_mixdown', 'audio_mixdown_versions',
+    'inspector_analyze', 'inspector_bind', 'inspector_compare', 'inspector_list', 'inspector_status',
+    'live_add_bus', 'live_add_instrument_track', 'live_add_marker', 'live_add_plugin', 'live_add_send', 'live_add_track', 'live_append_chain', 'live_arranger', 'live_bounce', 'live_bypass_insert', 'live_changes', 'live_channels', 'live_check_slot', 'live_command', 'live_delete_marker',
+    'live_edit_events', 'live_edit_notes', 'live_events', 'live_gain_plan', 'live_inserts', 'live_list_commands', 'live_macros', 'live_markers', 'live_meters', 'live_mix_snapshot', 'live_notes', 'live_panner', 'live_plugin_automation', 'live_plugin_knob', 'live_plugin_knobs_scan', 'live_plugin_params', 'live_plugin_preset', 'live_plugin_snapshot', 'live_plugins', 'live_record', 'live_record_setup',
+    'live_redo', 'live_rename_marker', 'live_route_plan', 'live_routing', 'live_run_macro', 'live_save', 'live_search_effects', 'live_select_events', 'live_select_track', 'live_sends', 'live_set_automation',
     'live_set_channel', 'live_set_loop', 'live_set_plugin_param', 'live_set_send', 'live_set_transport', 'live_show', 'live_song', 'live_status', 'live_takes', 'live_tempo', 'live_time_signature', 'live_track_edit', 'live_track_state',
     'live_tracks', 'live_transport', 'live_undo', 'live_write_automation',
-    'song_diff', 'song_history', 'song_list', 'song_read', 'studio_demo', 'studio_guide',
-  ]);
+    'song_diff', 'song_history', 'song_list', 'song_read',
+    'vocal_analyze','studio_demo','studio_guide','live_mix_audit','live_mixer_review','audio_compare_windows',
+  ].sort());
 });
 
 test('song_list: newest first, autosave-only songs flagged, empty folders skipped', async () => {
@@ -143,4 +145,62 @@ test('live_record refuses without confirm: true (it writes a take into the song)
   assert.equal(r.isError, true);
   const r2 = await client.callTool({ name: 'live_record', arguments: { confirm: false } });
   assert.equal(r2.isError, true);
+});
+
+test('destructive MCP routes reject missing confirmation before bridge access',async()=>{
+  for(const [name,args] of Object.entries({
+    inspector_analyze:{id:'x',mode:'capture'},live_transport:{action:'record'},live_command:{category:'Transport',name:'Record'},
+    live_run_macro:{title:'X'},live_save:{},live_undo:{},live_track_edit:{track:'T',action:'remove'},
+    live_bounce:{track:'T'},audio_analyze_track:{track:'T'},audio_export_mixdown:{},audio_latest_mixdown:{saveVersion:true},live_mix_snapshot:{action:'restore',name:'X'}
+  })){
+    const r=await call(name,args);
+    assert.equal(r.isError,true);
+    assert.match(r.text,/confirm=true/,name);
+  }
+  const readOnlyLatest=await call('audio_latest_mixdown',{dir:join(songs,'Demo Tune','Mixdown')});
+  assert.doesNotMatch(readOnlyLatest.text,/confirm=true/);
+  const listVersions=await call('audio_mixdown_versions',{action:'list',dir:join(songs,'Demo Tune','Mixdown')});
+  assert.equal(listVersions.isError??false,false);
+  assert.equal(JSON.parse(listVersions.text).count,0);
+});
+
+test('MIDI batch validates all entries before the first write',async()=>{
+  const r = await call('live_edit_notes',{track:'T',confirm:true,ops:[{op:'transpose',semitones:1},{op:'delete',filter:{}}]});
+  assert.match(r.text,/Invalid MIDI operation 2/);
+  const rEmpty = await call('live_edit_notes',{track:'T',confirm:true});
+  assert.match(rEmpty.text,/Specify ops or createPart/);
+  const rBadRange = await call('live_edit_notes',{track:'T',confirm:true,createPart:{start:'5.1.1.0',end:'9.1.1.0',lengthBars:4}});
+  assert.match(rBadRange.text,/strictly one of end, lengthBars, or lengthBeats/);
+  const rBadGroove = await call('live_edit_notes',{track:'T',confirm:true,groove:{preset:'serum_pluck',swingMs:99},ops:[{op:'add',notes:[{pitch:60,beat:0,length:0.5,velocity:100}]}]});
+  assert.equal(rBadGroove.isError,true);
+  assert.match(rBadGroove.text,/swingMs|Too big|<=60/);
+  const editTool = (await client.listTools()).tools.find((t) => t.name === 'live_edit_notes');
+  assert.match(editTool.description, /groove/);
+  assert.match(editTool.description, /Serum 2/);
+});
+
+test('workflows require confirm for application and expose resources and prompts',async()=>{
+  for(const name of ['live_gain_plan','live_route_plan','live_plugin_knob','live_plugin_automation']){
+    const args=name==='live_gain_plan'?{targetDb:-12,items:[{channel:'A',stage:'bus'}]}
+      :name==='live_plugin_knob'?{channel:'A',slot:0,param:'Gain',normalized:0.5}
+      :name==='live_plugin_automation'?{channel:'A',slot:0,param:'Gain',points:[{at:0,normalized:0.2},{at:2,normalized:0.8}]}
+      :{routes:[]};
+    const r=await client.callTool({name,arguments:{...args,preview:false}});
+    assert.equal(r.isError,true);
+    assert.match(r.content[0].text,/confirm=true/);
+  }
+  assert.deepEqual((await client.listResources()).resources.map(r=>r.uri).sort(),['studio://open/routing','studio://open/session']);
+  const prompts=(await client.listPrompts()).prompts;
+  assert.equal(prompts.length,5);
+  for(const {name} of prompts){
+    const text=(await client.getPrompt({name})).messages[0].content.text;
+    if(name==='serum_compose'){
+      assert.match(text,/Serum 2/);
+      assert.match(text,/groove/);
+      assert.match(text,/velocity/);
+      assert.match(text,/confirm/);
+    }else{
+      assert.match(text,/Read only/);
+    }
+  }
 });

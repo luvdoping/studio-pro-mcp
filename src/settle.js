@@ -4,10 +4,24 @@
 //  - Adding a plug-in and undoing it within ~100 ms crashed Studio Pro (a null
 //    pointer in its plug-in host, dspshell), as did reading the inserts while an
 //    undo was removing plug-ins. So plug-in adds and undo/redo wait before they answer.
-export const PLUGIN_SETTLE_MS = Number(process.env.STUDIO_ONE_MCP_PLUGIN_SETTLE_MS ?? 1500);
-export const UNDO_SETTLE_MS = Number(process.env.STUDIO_ONE_MCP_UNDO_SETTLE_MS ?? 500);
+function configuredDelay(value, fallback) {
+  const ms = Number(value);
+  return value?.trim() && Number.isFinite(ms) && ms > 0 && ms <= 60000 ? ms : fallback;
+}
+export const PLUGIN_SETTLE_MS = configuredDelay(process.env.STUDIO_ONE_MCP_PLUGIN_SETTLE_MS,1500);
+export const UNDO_SETTLE_MS = configuredDelay(process.env.STUDIO_ONE_MCP_UNDO_SETTLE_MS,500);
 
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A timeout may fire just before its requested deadline. Measure elapsed
+// time on the monotonic clock and re-arm only for the remaining duration.
+export async function sleep(ms) {
+  if (!Number.isFinite(ms) || ms < 0) throw new RangeError('Invalid settle delay');
+  const end = performance.now() + ms;
+  let left = ms;
+  do {
+    await new Promise(resolve => setTimeout(resolve, Math.ceil(left)));
+    left = end - performance.now();
+  } while (left > 0);
+}
 
 // Read until done(value) or the time is up; returns the last value read.
 export async function until(read, done, { timeoutMs = 1500, everyMs = 50 } = {}) {

@@ -50,38 +50,38 @@ export async function writeAutomation(call, { channel, parameter = 'volume', poi
   if (!Array.isArray(points) || points.length < 2) throw new Error('points: two or more { at, db | value | pan }');
   const song = await call('song');
   if (song.transport.playing || song.transport.recording) throw new Error('stop playback first');
-  const matches = (await call('channels')).filter(c => c.label === channel);
-  if (matches.length > 1) throw new Error('Ambiguous channel name.');
-  const ch = matches[0];
+  const matches = (await call('channels')).filter((c) => typeof channel === 'string' ? c.label === channel : c.index === channel.index && c.label === channel.label);
+  if (matches.length > 1) throw new Error("Ambiguous channel");
+  const [ch] = matches;
   if (!ch) throw new Error(`no channel named ${channel}`);
 
-  if (!['off','read'].includes(ch.automation)) throw new Error('Use read or off automation first.');
-  // Studio Pro 8 uses linear gain. Never probe a channel by sweeping its fader.
-  const max = parameter === 'volume' ? Math.sqrt(10) : 1;
-  const curve = [];
-  for (const [i, p] of points.entries()) {
-    let v;
-    if (parameter === 'pan') {
-      if (typeof p.pan === 'number') v = (p.pan + 1) / 2;
-      else if (typeof p.value === 'number') v = p.value;
-    } else if (typeof p.db === 'number') {
-      v = Number.isFinite(p.db) ? 10 ** (p.db/20) : NaN;
-    } else if (typeof p.value === 'number') v = p.value;
-    const range = max > 1 ? `0..${Math.round(max * 1000) / 1000}` : '0..1';
-    if (!Number.isFinite(v) || v < 0 || v > max) throw new Error(`point ${i + 1} needs ${parameter === 'pan' ? 'pan (-1..1) or value (0..1)' : `db, or value (${range})`}`);
-    curve.push({v});
-  }
-  const seconds = await manyToSeconds(call, points.map(p=>p.at));
-  if (seconds.some(t=>!Number.isFinite(t) || t<0)) throw new Error('Invalid automation time.');
-  curve.forEach((p,i)=>{ p.t=seconds[i]; });
+  if (!['off','read'].includes(ch.automation)) throw new Error('Switch automation to off or read first');
+  const max = parameter === 'volume' ? Math.pow(10, 10/20) : 1;
+  const curve = points.map((p,i) => {
+    const keys = ['db','value','pan'].filter(k => p[k] !== undefined);
+    const key = keys[0];
+    const v = key === 'db' ? 10 ** (p.db/20) : key === 'pan' ? (p.pan+1)/2 : p.value;
+    if (keys.length !== 1 || !Number.isFinite(p[key]) ||
+        (key === 'db' && parameter !== 'volume') || (key === 'pan' && parameter !== 'pan') ||
+        v < 0 || v > max)
+      throw new Error('point '+(i+1)+' needs '+(parameter === 'volume' ? 'db or value (0..3.162)' : 'pan or value (0..1)'));
+    return {v};
+  });
+  const times = points.map(p => p.at);
+  if (new Set(times).size !== times.length) throw new Error('the points must span some time, without duplicates');
+  const seconds = await manyToSeconds(call,times);
+  if (seconds.some(t => !Number.isFinite(t) || t < 0) || new Set(seconds).size !== seconds.length)
+    throw new Error('invalid or duplicate point times');
+  curve.forEach((p,i) => { p.t = seconds[i]; });
   curve.sort((a, b) => a.t - b.t);
   const from = curve[0].t, to = curve[curve.length - 1].t;
   if (to - from <= 0) throw new Error('the points must span some time');
   if (to - from > 600) throw new Error('at most 600 seconds at a time (it plays in real time)');
 
   const t0 = song.transport;
-  const errors = [];
+  const restoreMode = ch.automation && ch.automation !== 'write' ? ch.automation : 'read';
   const writes = [];
+  let completed = false;
   try {
     await call('setChannel', { channel, field: parameter, value: curve[0].v });
     await call('setTransport', { positionSeconds: from, loop: false, precount: false, preroll: false });
@@ -90,19 +90,27 @@ export async function writeAutomation(call, { channel, parameter = 'volume', poi
     const deadline = Date.now() + (to - from + 10) * 1000;
     for (;;) {
       const pos = (await call('song')).transport.position.seconds;
-      if (!Number.isFinite(pos) || Date.now()>deadline) throw new Error('Automation interrupted. Inspect the recorded range.');
+      if (!Number.isFinite(pos)) throw new Error('Invalid transport position');
       if (pos >= to) break;
+      if (Date.now() > deadline) throw new Error('Automation timed out');
       const v = curveAt(curve, pos);
       await call('setChannel', { channel, field: parameter, value: v });
       writes.push([Math.round(pos * 1000) / 1000, Math.round(v * 10000) / 10000]);
       await sleep(20);
     }
-  } catch (e) { errors.push(e.message); } finally {
-    await call('transport', { action: 'stop' }).catch(e=>errors.push(e.message));
-    await call('setAutomation', { channel, mode: 'read' }).catch(e=>errors.push(e.message));
-    await call('setTransport', { positionSeconds: t0.position.seconds, loop: t0.loop, precount: t0.precount, preroll: t0.preroll }).catch(e=>errors.push(e.message));
+    completed = true;
+  } finally {
+    const failures = [];
+    const restore = async (op,args) => {
+      try { await call(op,args); } catch (e) { failures.push(op+': '+e.message); }
+    };
+    await restore('transport',{action:'stop'});
+    await restore('setAutomation',{channel,mode:restoreMode});
+    if (!completed && Number.isFinite(ch[parameter]))
+      await restore('setChannel',{channel,field:parameter,value:ch[parameter]});
+    await restore('setTransport',{positionSeconds:t0.position.seconds,loop:t0.loop,precount:t0.precount,preroll:t0.preroll});
+    if (failures.length) throw new Error('Check DAW state: '+failures.join(', '));
   }
-  if (errors.length) throw new Error('Check transport and Write mode immediately. '+errors.join(' / '));
   return {
     channel,
     parameter,
@@ -111,7 +119,7 @@ export async function writeAutomation(call, { channel, parameter = 'volume', poi
     values: writes.length,
     first: writes[0] ?? null,
     last: writes[writes.length - 1] ?? null,
-    mode: 'read',
-    note: 'Written by playing the range in Write mode; the channel is left in Read so it plays back. Studio One thins the points. live_undo should remove the pass; check by listening or with song_read after saving.',
+    mode: restoreMode,
+    note: 'Written by playing the range in Write mode; verify the returned mode before playback. Studio One thins the points. live_undo should remove the pass; check by listening or with song_read after saving.',
   };
 }

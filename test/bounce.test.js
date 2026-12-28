@@ -62,11 +62,16 @@ test('returns the rendered .wav from the song Bounces folder (for audio_analyze)
   const dir = mkdtempSync(join(tmpdir(), 's1bounce-'));
   mkdirSync(join(dir, 'Bounces'), { recursive: true });
   const wav = join(dir, 'Bounces', 'Gtr.wav');
-  writeFileSync(wav, 'RIFF'); // freshly written -> newest in the folder
+  writeFileSync(join(dir,'Bounces','old.wav'), 'RIFF'); // recent but unrelated
   const fileUrl = pathToFileURL(join(dir, 'Song.song')).href;
   const b = bridge();
   // Same fake bridge, but the song op reports this saved song's file URL.
-  const call = (op, a) => (op === 'song' ? Promise.resolve({ transport: { playing: false }, selectedTracks: ['Keys'], fileUrl }) : b.call(op, a));
+  const call = async (op,a) => {
+    if (op === 'song') return {transport:{playing:false},selectedTracks:['Keys'],fileUrl};
+    const result = await b.call(op,a);
+    if (op === 'command') writeFileSync(wav,'RIFF');
+    return result;
+  };
   const r = await bounce(call, { track: 'Gtr' });
   assert.equal(r.wav, wav);
   assert.match(r.note, /audio_analyze/);
@@ -104,8 +109,7 @@ test('marks errors raised after the bounce ran (so a caller can undo); refusals 
 test('the bounce command waits for a long render; errors on it are not marked bounced', async () => {
   const b = bridge();
   let opts;
-  await bounce((op, a, o) => { if (op === 'command') opts = o; return b.call(op, a); }, { track: 'Gtr' },
-    { newestBounceWav: () => null });
+  await bounce((op, a, o) => { if (op === 'command') opts = o; return b.call(op, a); }, { track: 'Gtr' });
   assert.ok(opts.timeoutMs >= 120000 && opts.maxMs > opts.timeoutMs);
 
   const failing = (error) => {

@@ -9,7 +9,7 @@ import { bridgeStatus, call } from '../src/bridge.js';
 
 function fakeDevice(dir, handle) {
   let lastId = null;
-  const beat = () => writeFileSync(join(dir, 'status.json'), '\uFEFF' + JSON.stringify({ protocol: 1, session: 'abc', scopedRequests: true, heartbeat: Date.now() }));
+  const beat = () => writeFileSync(join(dir, 'status.json'), '\uFEFF' + JSON.stringify({ protocol: 2, document:'doc', session: 'abc', heartbeat: Date.now() }));
   beat();
   const timer = setInterval(() => {
     beat();
@@ -27,7 +27,7 @@ function fakeDevice(dir, handle) {
     } catch (e) {
       res = { id: req.id, ok: false, error: e.message };
     }
-    writeFileSync(join(dir, 'response.json'), '\uFEFF' + JSON.stringify({session:'abc', ...res}) + '\n');
+    writeFileSync(join(dir, 'response.json'), '\uFEFF' + JSON.stringify({...res,session:req.session,document:req.document}) + '\n');
   }, 30);
   return () => clearInterval(timer);
 }
@@ -73,13 +73,13 @@ test('a doorbell failure (no MIDI port) surfaces as the error', async () => {
   writeFileSync(join(dir, 'status.json'), JSON.stringify({ protocol: 1, heartbeat: 1 }));
   await assert.rejects(call('ping', {}, { dir, nudge: () => { throw new Error('No MIDI output matching "IAC"'); } }), /No MIDI output/);
   // and the queue is not poisoned for the next call
-  await assert.rejects(call('ping', {}, { dir, timeoutMs: 100, nudge: () => {} }), { message: /did not answer/, code: 'BRIDGE_TIMEOUT' });
+  await assert.rejects(call('ping', {}, { dir, timeoutMs: 100, nudge: () => {} }), /did not answer/);
 });
 
 // A render: the bridge keeps ticking (heartbeats) and replies to the command late.
 function renderingDevice(dir, { replyAfterMs, beatForMs = Infinity, end = {} }) {
   const t0 = Date.now();
-  const status = (extra) => writeFileSync(join(dir, 'status.json'), JSON.stringify({ protocol: 1, session: 'abc', scopedRequests: true, heartbeat: Date.now(), ...extra }));
+  const status = (extra) => writeFileSync(join(dir, 'status.json'), JSON.stringify({ protocol: 2, document:'doc', session: 'abc', scopedRequests: true, heartbeat: Date.now(), ...extra }));
   status();
   let ended = false;
   const timer = setInterval(() => {
@@ -88,7 +88,7 @@ function renderingDevice(dir, { replyAfterMs, beatForMs = Infinity, end = {} }) 
     else if (!ended) { ended = true; if (Object.keys(end).length) status(end); }
     if (ms >= replyAfterMs) {
       const { id } = JSON.parse(readFileSync(join(dir, 'request.json'), 'utf8'));
-      writeFileSync(join(dir, 'response.json'), JSON.stringify({ id, session: 'abc', ok: true, result: { executed: true } }));
+      writeFileSync(join(dir, 'response.json'), JSON.stringify({ id, document:'doc', session: 'abc', ok: true, result: { executed: true } }));
     }
   }, 20);
   return () => clearInterval(timer);

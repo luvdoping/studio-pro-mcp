@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addTrack, trackState, addPlugin } from '../src/tracks.js';
-import { until, undoRedo } from '../src/settle.js';
+import { until, undoRedo, sleep } from '../src/settle.js';
 
 // A bridge whose edits apply one read late, like Studio Pro 8.
 function lateBridge() {
@@ -47,35 +47,65 @@ test('trackState mute reports the channel after the toggle has landed', async ()
   assert.equal(b.channels[1].mute, 1);
 });
 
-test('until gives up after the timeout and returns the last value', async () => {
+// Keep timers under test control. Flush promise continuations without moving time.
+const flush = () => new Promise(resolve => setImmediate(resolve));
+function clock(t) {
+  t.mock.timers.enable({apis:['Date','setTimeout'], now:1000});
+  t.mock.method(performance, 'now', () => Date.now());
+  return async ms => { t.mock.timers.tick(ms); await flush(); };
+}
+
+test('until gives up after the timeout and returns the last value', async t => {
+  const advance = clock(t);
   let n = 0;
-  const t0 = Date.now();
-  assert.equal(await until(async () => ++n, () => false, { timeoutMs: 60, everyMs: 10 }), n);
-  assert.ok(Date.now() - t0 >= 60 && n > 2);
+  const pending = until(async () => ++n, () => false, {timeoutMs:60, everyMs:10});
+  await flush();
+  for (let i=0; i<6; i++) await advance(10);
+  assert.equal(await pending, 7);
+  assert.equal(n, 7);
 });
 
-test('addPlugin waits before it reads the inserts back', async () => {
-  const at = {};
-  const t0 = Date.now();
-  const call = async (op, args) => {
-    at[op] = Date.now() - t0;
-    if (op === 'trackTask') return { results: [{ added: 'Pro EQ' }] };
-    if (op === 'inserts') return [{ channel: 'Bass', inserts: [{ slot: 0, name: 'Pro EQ' }] }];
-    throw new Error(`unexpected ${op}`);
+test('addPlugin waits before it reads the inserts back', async t => {
+  const advance = clock(t);
+  const calls = [];
+  const call = async op => {
+    calls.push(op);
+    if (op === 'trackTask') return {results:[{added:'Pro EQ'}]};
+    if (op === 'inserts') return [{channel:'Bass', inserts:[{slot:0, name:'Pro EQ'}]}];
+    throw new Error('unexpected '+op);
   };
-  const r = await addPlugin(call, { channel: 'Bass', plugin: 'Pro EQ' }, { settleMs: 80 });
-  assert.equal(r.added, 'Pro EQ');
-  assert.ok(at.inserts >= 80, `inserts read after ${at.inserts} ms`);
+  const pending = addPlugin(call, {channel:'Bass', plugin:'Pro EQ'}, {settleMs:80});
+  await flush();
+  await advance(79);
+  assert.deepEqual(calls, ['trackTask']);
+  await advance(1);
+  assert.equal((await pending).added, 'Pro EQ');
+  assert.deepEqual(calls, ['trackTask','inserts']);
 });
 
-test('undo waits after an undo that ran, not after a refused one', async () => {
-  let done = 1;
-  const call = async () => ({ done });
-  let t0 = Date.now();
-  await undoRedo(call, 'undo', {}, { settleMs: 60 });
-  assert.ok(Date.now() - t0 >= 60);
-  done = 0;
-  t0 = Date.now();
-  await undoRedo(call, 'undo', {}, { settleMs: 60 });
-  assert.ok(Date.now() - t0 < 40);
+test('an early callback re-arms the remaining millisecond', async t => {
+  const advance = clock(t);
+  let done = false;
+  const pending = sleep(80).then(() => { done = true; });
+  // Simulate an OS timer firing after 79 ms of monotonic time.
+  t.mock.method(performance, 'now', () => Date.now()-1);
+  await advance(80);
+  assert.equal(done, false);
+  await advance(1);
+  await pending;
+  assert.equal(done, true);
+});
+
+test('undo waits after an undo that ran, not after a refused one', async t => {
+  const advance = clock(t);
+  let finished = false;
+  const undo = done => undoRedo(async () => ({done}), 'undo', {}, {settleMs:60});
+  const pending = undo(1).then(() => {finished = true;});
+  await flush();
+  await advance(59);
+  assert.equal(finished,false);
+  await advance(1);
+  await pending;
+  assert.equal(finished,true);
+  assert.equal((await undo(0)).done,0);
 });

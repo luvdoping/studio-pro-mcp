@@ -7,6 +7,7 @@
 	classID="{3CF4A272-66FD-48F1-9BBD-D223E971506A}"
 	category="Surface"
 	nativeCode="JSControlSurfaceDevice"
+	autoMappingSupported="1"
 	deviceScriptFile="BridgeDevice.js"
 	deviceScriptFile.functionName="createBridgeDevice"
 	surfaceFile="StudioOneMCP.surface.xml"

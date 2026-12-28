@@ -30,7 +30,7 @@ function setup({ config = { mailbox: MAILBOX }, channels } = {}) {
 test('registers the bridgeTick param and starts the bridge', () => {
   const { params, host } = setup();
   assert.deepEqual(params.map((p) => p.name), ['bridgeTick']);
-  assert.equal(host.client.read('status.json').protocol, 1);
+  assert.equal(host.client.read('status.json').protocol, 2);
 });
 
 test('a bridgeTick change answers the pending request and counts the midi clock', () => {

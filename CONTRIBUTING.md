@@ -14,3 +14,5 @@ Start with Node.js 22 or 24, a clean checkout, `npm ci` and `npm test`. Optional
 ## Release checklist
 
 Check the manifest and the exact archive from a clean checkout. Test demo, stdio modes and analyzer. Use a candidate tag until real host tests pass. Document known issues and any device reinstall or snapshot migration. Publish release notes for users who watch Releases.
+
+For Windows native work follow [the build guide](docs/WINDOWS.md). Keep generated binaries and SDK checkouts outside the index. Run CTest, validator, the reference meter script and the complete Inspector suite with both native fixtures and Python present. Verify each component with the dedicated test namespace. Use `npm run check:release -- --history` before pushing from a full clone.

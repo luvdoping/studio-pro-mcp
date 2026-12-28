@@ -159,7 +159,10 @@ export function fakeHost({ commands = [], document = null, plugins = [] } = {}) 
 
   const client = {
     write: (name, value) => {
-      if (name === 'request.json') value = { session: client.read('status.json')?.session, expiresAt: Date.now()+5000, ...value };
+      if (name === 'request.json') {
+        const {session,document} = client.read('status.json');
+        value = {session,document,expires:Date.now()+5000,...value};
+      }
       files.set(MAILBOX + name, JSON.stringify(value) + '\n');
     },
     read: (name) => {

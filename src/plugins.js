@@ -8,9 +8,7 @@
 //    the names (Pro EQ: lffreq, lfgain…), or a .dsppreset JSON whose nested
 //    sections become dotted names (Fat Channel: comp.threshold).
 // The device drops any name the running plug-in does not answer to.
-// Third-party plug-ins have no such files, so none of their names are known here.
-// VST3 ones answer to "vstp<ParamID>" (Studio Pro 8.2.2), which the caller can
-// pass; no working name is known for AU ones.
+// Explicit VST3 parameter IDs depend on host and vendor. Discovery uses remote maps and native presets.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
@@ -120,6 +118,17 @@ export function pluginParamNames(pluginName, { roots = presetRoots(), maps = rem
         sources.push(p);
       }
     }
+  }
+  if (pluginName === 'Pro EQ') {
+    // Studio Pro 8 .dsppreset groups, unlike flattened legacy XML.
+    const groups = {lf:'lowfrequency',lmf:'lowmidfrequency',mf:'midfrequency',
+      hmf:'highmidfrequency',hf:'highfrequency',lc:'lowcut',hc:'highcut',linearphase:'linearlowcut'};
+    for (const n of [...names]) {
+      const prefix = Object.keys(groups).find(k=>n.startsWith(k));
+      if (prefix) names.add(groups[prefix]+'.'+n);
+      if (['gain','autogain','highqual'].includes(n)) names.add('gain.'+n);
+    }
+    names.add('bypass');
   }
   return { names: [...names], sources };
 }

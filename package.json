@@ -1,6 +1,6 @@
 {
   "name": "studio-pro-mcp",
-  "version": "0.5.0-rc.1",
+  "version": "0.6.0-rc.1",
   "description": "Local MCP tools for Fender Studio Pro 8 and Studio One. Read-only mixer audits, guarded edits and matched WAV comparisons.",
   "type": "module",
   "bin": {
@@ -16,7 +16,9 @@
     "build:audio": "node scripts/build-audio.js",
     "demo": "node src/cli.js demo",
     "check:release": "node scripts/release-check.js",
-    "catalog": "node scripts/catalog.js"
+    "catalog": "node scripts/catalog.js",
+    "build:inspector": "inspector\\build.cmd",
+    "build:serum": "node scripts/build-serum.mjs"
   },
   "engines": {
     "node": ">=22"
@@ -53,7 +55,17 @@
     "audio/compare.py",
     "README.ru.md",
     "CHANGELOG.md",
-    "ROADMAP.md"
+    "ROADMAP.md",
+    "audio/harmony.py",
+    "audio/inspector_dsp.py",
+    "audio/sections.py",
+    "audio/vocal_analyze.py",
+    "inspector/*.h",
+    "inspector/*.cpp",
+    "inspector/CMakeLists.txt",
+    "inspector/build.cmd",
+    "docs",
+    "SECURITY.md"
   ],
   "contributors": [
     "Adam Morgan (original studio-one-mcp)",

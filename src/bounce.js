@@ -24,33 +24,43 @@ function songPath(song) {
 
 const COMMANDS = { inPlace: ['Bounce Selection', ['Snap', '']], toNewTrack: ['Bounce To New Track', null] };
 
-// Wait at least timeoutMs for the render, and up to maxMs while Studio One is alive.
-const BOUNCE_WAIT = { timeoutMs: 120000, maxMs: 30 * 60000 };
-
-// Studio One renders the bounce into "<song folder>/Bounces/<name>.wav". The live
-// event doesn't expose its media path, so find the newest .wav the bounce wrote.
-function newestBounceWav(songFile, since = 0, { readdir = readdirSync, stat = statSync, exists = existsSync } = {}) {
-  if (!songFile) return null;
-  const dir = join(dirname(songFile), 'Bounces');
-  if (!exists(dir)) return null;
-  let best = null;
-  let bestT = -Infinity;
-  for (const f of readdir(dir)) {
-    if (!/\.wav$/i.test(f)) continue;
-    const p = join(dir, f);
+// Accept only a single changed render whose size and timestamp have settled.
+function inventory(songFile) {
+  const files = new Map();
+  if (!songFile) return files;
+  const dir = join(dirname(songFile),'Bounces');
+  if (!existsSync(dir)) return files;
+  for (const name of readdirSync(dir)) {
+    if (!/\.wav$/i.test(name)) continue;
+    const path = join(dir,name);
     try {
-      const t = stat(p).mtimeMs;
-      if (t >= since && t > bestT) { bestT = t; best = p; }
-    } catch { /* skip */ }
+      const st = statSync(path);
+      if (st.isFile() && st.size > 0) files.set(path,st.size+':'+st.mtimeMs);
+    } catch { /* transient render */ }
   }
-  return best;
+  return files;
+}
+
+async function renderedFile(file,before) {
+  if (!file) return null;
+  let previous;
+  for (let i=0;i<20;i++) {
+    const changed = [...inventory(file)].filter(([p,v])=>before.get(p)!==v);
+    if (changed.length > 1) return null;
+    if (changed.length && previous && previous[0] === changed[0][0] && previous[1] === changed[0][1])
+      return changed[0][0];
+    previous = changed[0];
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  return null;
 }
 
 export async function bounce(call, { track, mode = 'inPlace' }, deps = {}) {
   if (!COMMANDS[mode]) throw new Error(`mode must be one of ${Object.keys(COMMANDS).join(', ')}`);
   const song0 = await call('song');
   if (song0.transport.playing || song0.transport.recording) throw new Error('stop playback first');
-  const since = Date.now() - 3000; // the .wav the bounce is about to write, allowing clock/fs skew
+  const file = songPath(song0);
+  const existing = inventory(file);
   const before = await call('tracks', { events: false });
   const src = before.filter((t) => t.name === track);
   if (src.length !== 1) throw new Error(src.length ? `track name is ambiguous: ${track}` : `no track named ${track}`);
@@ -60,30 +70,26 @@ export async function bounce(call, { track, mode = 'inPlace' }, deps = {}) {
     if (!sel.eventCommandsEnabled) throw new Error(`${track} has no events to bounce`);
     const [name, args] = COMMANDS[mode];
     try {
-      // The command answers only when the render is done and the edit is in the song.
-      r = await call('command', { category: 'Event', name, ...(args ? { args } : {}) }, BOUNCE_WAIT);
+      r = await call('command', { category:'Event', name, ...(args ? {args} : {}) },
+        {timeoutMs:120000, maxMs:30*60000});
     } catch (e) {
-      // Not marked bounced: an undo now would run before the bounce lands, or on another edit.
-      if (e?.code === 'BRIDGE_TIMEOUT') e.message += ' The bounce may still land: check the track, and use live_undo if it did.';
+      if (e?.code==='BRIDGE_TIMEOUT') e.message += ' The bounce may still land. Inspect the track before undo.';
       throw e;
     }
     if (!r.executed) throw new Error(`Event/${name} did not run`);
+    deps.onCommitted?.();
   } finally {
     await call('selectEvents', { none: true }).catch(() => {});
     for (const [i, name] of song0.selectedTracks.entries()) await call('selectTrack', { name, exclusive: i === 0 }).catch(() => {});
   }
-  // From here the edit is in the song: mark any error so a caller can undo it.
+  let after, wav;
   try {
-    return await describe(call, { track, mode, song0, src, since }, deps);
+    after = await call('tracks', { name: track });
+    wav = await renderedFile(file,existing);
   } catch (e) {
-    if (e && typeof e === 'object') e.bounced = true;
+    if (e && typeof e==='object') e.bounced = true;
     throw e;
   }
-}
-
-async function describe(call, { track, mode, song0, src, since }, deps) {
-  const after = await call('tracks', { name: track });
-  const wav = (deps.newestBounceWav || newestBounceWav)(songPath(song0), since);
   const note =
     (wav ? 'Pass wav to audio_analyze (it is the rendered track audio, not the full mix). ' : '') +
     'One live_undo reverts the edit (and re-selects this track); the rendered .wav stays in the song\'s Bounces folder.';

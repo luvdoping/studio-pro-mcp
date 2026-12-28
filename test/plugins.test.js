@@ -61,6 +61,6 @@ test('pluginParamNames: remote map first, then presets, deduplicated; strays and
   const fat = pluginParamNames('Fat Channel', { roots: [root], maps: [map] });
   assert.deepEqual(fat.names, ['comp.threshold', 'filter.hpf', 'comp.on', 'comp.ratio']);
   assert.equal(fat.sources.length, 2);
-  assert.deepEqual(pluginParamNames('Pro EQ', { roots: [root], maps: [map] }).names, ['lffreq', 'lfgain']);
+  assert.deepEqual(pluginParamNames('Pro EQ', { roots: [root], maps: [map] }).names, ['lffreq', 'lfgain', 'lowfrequency.lffreq', 'lowfrequency.lfgain', 'bypass']);
   assert.deepEqual(pluginParamNames('Some VST', { roots: [root, join(root, 'missing')], maps: [map] }).names, []);
 });

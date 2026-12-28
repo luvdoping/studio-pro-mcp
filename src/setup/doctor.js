@@ -65,7 +65,7 @@ export async function runChecks({ profile, live = true } = {}) {
     if (!s.loaded)
       add('Bridge loaded in Studio One', FAIL, s.reason,
         'Studio One → Preferences… (Options on Windows) → External Devices → Add… → studio-one-mcp → MCP Bridge; Receive From: ' + (timer ? 'None' : port || 'your virtual MIDI port'));
-    else if (!s.scopedRequests || !s.session)
+    else if (!s.session || (s.protocol===2 ? !s.document : !s.scopedRequests))
       add('Bridge protocol',FAIL,'incompatible','Back up both components, install matching versions and restart the DAW');
     else {
       try {

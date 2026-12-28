@@ -4,7 +4,7 @@
 // world through a mailbox folder (path set in BridgeConfig.js at install time):
 //
 //   status.json    written by us: {protocol, session, startedAt, heartbeat, component}
-//   request.json   written by the client (atomically): {id, session, expiresAt, op, args}
+//   request.json   written by the client (atomically): {id, op, args}
 //   response.json  written by us: {id, session, ok, result | error, ms}
 //
 // Runs in the component script, the only one of the two with a Host object.
@@ -12,7 +12,7 @@
 // writing request.json the client sends a MIDI CC that the surface maps to the
 // component's bridgeTick parameter, and each change calls tick().
 
-const kProtocol = 1;
+const kProtocol = 2;
 const kHeartbeatMs = 2000;
 
 function newSession() {
@@ -80,25 +80,44 @@ class Bridge {
         this.mailbox = new Mailbox(config.mailbox);
         this.session = newSession();
         this.startedAt = Date.now();
-        this.lastId = null;
-        this.recentIds = [];
+        this.seen = new Map();
+        this.document = null;
         this.lastBeat = 0;
         this.clocks = {};       // tick counts per clock source, for diagnostics
         this.clockErrors = {};
+        this.autoPass = null;
+        this.lastAutoPass = null;
         this.beat(true);
     }
 
     close() {
+        if (this.autoPass) {
+            try { this.finishAutoPass("aborted", "Bridge closing"); } catch (_) {}
+        }
         try { this.mailbox.write("status.json", { protocol: kProtocol, session: this.session, closed: true, heartbeat: Date.now() }); } catch (_) {}
     }
 
+    documentKey() {
+        const dm = appObject("DocumentManager");
+        const doc = dm && has(dm, "activeDocument", "object") ? dm.activeDocument : null;
+        const path = doc && has(doc,"path","object") && has(doc.path,"url","string") ? doc.path.url : "";
+        if (!this.docToken || this.docRef !== doc || this.docPath !== path) {
+            this.docRef = doc;
+            this.docPath = path;
+            this.docToken = newSession();
+        }
+        return this.docToken;
+    }
+
     beat(force) {
+        const key = this.documentKey();
+        if (key !== this.document) { this.document = key; force = true; }
         const now = Date.now();
         if (!force && now - this.lastBeat < kHeartbeatMs) return;
         this.lastBeat = now;
         this.mailbox.write("status.json", {
             protocol: kProtocol, session: this.session, startedAt: this.startedAt, heartbeat: now,
-            allowEval: false, scopedRequests: true, checkedMixer: true, clocks: this.clocks, clockErrors: this.clockErrors,
+            document: this.document, allowEval: false, scopedRequests: true, checkedMixer: true, clocks: this.clocks, clockErrors: this.clockErrors,
         });
     }
 
@@ -107,15 +126,11 @@ class Bridge {
         const now = Date.now();
         this.beat(false);
         const req = this.mailbox.read("request.json");
-        if (!req || typeof req.id !== "string" || req.id === this.lastId) return;
-        if (req.session !== this.session || this.recentIds.indexOf(req.id) >= 0) return;
-        this.lastId = req.id;
-        this.recentIds.push(req.id);
-        if (this.recentIds.length > 256) this.recentIds.shift();
-        if (typeof req.expiresAt !== "number" || !(req.expiresAt > now)) {
-            this.mailbox.write("response.json", {id: req.id, session: this.session, ok: false, error: "expired request"});
-            return;
-        }
+        for (const [id, expiry] of this.seen) if (expiry <= now) this.seen.delete(id);
+        if (!req || typeof req.id !== "string" || this.seen.has(req.id) ||
+            req.session !== this.session || req.document !== this.document ||
+            !Number.isFinite(req.expires) || req.expires <= now || req.expires > now + 60000) return;
+        this.seen.set(req.id, req.expires);
         let result;
         try {
             result = this.handle(req.op, req.args || {});
@@ -125,6 +140,7 @@ class Bridge {
         const reply = isFail(result)
             ? { id: req.id, session: this.session, ok: false, error: result.bridgeError }
             : { id: req.id, session: this.session, ok: true, result: result };
+        reply.document = this.document;
         reply.ms = Date.now() - now;
         this.mailbox.write("response.json", reply);
     }
@@ -141,7 +157,6 @@ class Bridge {
         switch (op) {
             case "ping": return { pong: true, session: this.session, time: Date.now() };
             case "channels": return this.fromComponent(c => c.channels());
-            case "checkedMixer": return this.checkedMixer(args);
             case "setChannel": return this.fromComponent(c => c.setChannel(args));
             case "command": return this.command(args);
             case "editorCommand": return this.editorCommand(args);
@@ -150,6 +165,7 @@ class Bridge {
             case "tracks": return this.tracks(args);
             case "selectTrack": return this.selectTrack(args);
             case "notes": return this.notes(args);
+            case "createPart": return this.createPart(args);
             case "editNotes": return this.editNotes(args);
             case "trackTask": return this.trackTask(args);
             case "plugins": return this.plugins(args);
@@ -179,8 +195,24 @@ class Bridge {
             case "setAutomation": return this.fromComponent(c => c.setAutomation(args));
             case "pluginParams": return this.fromComponent(c => c.pluginParams(args));
             case "setPluginParam": return this.fromComponent(c => c.setPluginParam(args));
+            case "knobFocus": return this.fromComponent(c => c.knobFocus(args));
+            case "knobPage": return this.fromComponent(c => c.knobPage(args));
+            case "presetControl": {
+                const state = this.song();
+                if (!args || isFail(state) || !state.transport || state.transport.playing ||
+                    state.transport.recording || this.autoPass) return fail("Stop transport and automation first");
+                if (args.channel === undefined && (!state.selectedTracks || state.selectedTracks.length !== 1 ||
+                    !args.track || state.selectedTracks[0] !== args.track)) return fail("Select the requested instrument track only");
+                return this.fromComponent(c => c.presetControl(args));
+            }
+            case "knobSet": return this.fromComponent(c => c.knobSet(args));
+            case "knobInspect": return this.fromComponent(c => c.knobInspect(args));
+            case "knobAutoStart": return this.knobAutoStart(args);
+            case "knobAutoStatus": return this.knobAutoStatus(args);
+            case "knobAutoStop": return this.knobAutoStop(args);
             case "panner": return this.panner(args);
             case "eval": return fail("eval is disabled");
+            case "checkedMixer": return this.checkedMixer(args);
             default: return fail("unknown op: " + op);
         }
     }
@@ -190,19 +222,19 @@ class Bridge {
         const s = this.song();
         if (isFail(s) || !s.fileUrl || s.fileUrl !== a.fileUrl || s.title !== a.title ||
             !s.transport || s.transport.playing !== false || s.transport.recording !== false ||
-            this.session !== a.session || !(a.until > Date.now())) return fail("document, session or transport changed");
+            this.document !== a.document || this.session !== a.session || !(a.until > Date.now())) return fail("document, session or transport changed");
         if (!a.selector || ["volume", "pan", "mute", "solo"].indexOf(a.field) < 0 ||
             typeof a.value !== "number" || !(a.value >= 0 && a.value <= (a.field === "volume" ? Math.sqrt(10) : 1)) ||
             ((a.field === "mute" || a.field === "solo") && a.value !== 0 && a.value !== 1)) return fail("invalid mixer change");
         const rows = this.fromComponent(c => c.channels());
         if (!Array.isArray(rows)) return fail("no mixer");
-        const hits = rows.filter(c => c.label === a.selector.label);
+        const hits = rows.filter(c => c.label === a.selector.label && c.index === a.selector.index);
         const row = hits[0];
         if (hits.length !== 1 || row.index !== a.selector.index ||
-            String(row.type === null || row.type === undefined ? "unknown" : row.type) !== a.selector.kind ||
+            !a.selector.kind ||
             row.automation !== a.automation || ["off","read"].indexOf(row.automation) < 0 ||
             typeof row[a.field] !== "number" || row[a.field] !== a.before) return fail("mixer changed, preview again");
-        return this.fromComponent(c => c.setChannel({channel: row.label, field:a.field, value:a.value}));
+        return this.fromComponent(c => c.setChannel({channel: a.selector, field:a.field, value:a.value}));
     }
 
     // Component methods report failure as { error } (see BridgeComponent.js).
@@ -211,6 +243,397 @@ class Bridge {
         const r = fn(this.component);
         if (r && !Array.isArray(r) && typeof r.error === "string") return fail(r.error);
         return r;
+    }
+
+    // ---- real-time VST3 / insert knob automation runner -----------------------
+
+    knobAutoStart(args) {
+        if (this.autoPass) return fail("Another knob automation pass is already running (" + this.autoPass.id + ")");
+        if (!this.component) return fail("mixer not available (no control-surface component)");
+        if (!args || args.channel === undefined || args.channel === null) return fail("channel is required");
+        if (typeof args.page !== "number" || Math.floor(args.page) !== args.page || args.page < 1) return fail("page must be >= 1");
+        if (typeof args.knob !== "number" || Math.floor(args.knob) !== args.knob || args.knob < 0 || args.knob >= 64) return fail("knob must be 0..63");
+
+        const mode = args.mode || "latch";
+        if (mode !== "latch" && mode !== "write") return fail("mode must be latch or write");
+        const endMode = args.endMode || "read";
+        if (endMode !== "read" && endMode !== "restore") return fail("endMode must be read or restore");
+        const valueKind = args.valueKind || "normalized";
+        if (valueKind !== "normalized" && valueKind !== "raw") return fail("valueKind must be normalized or raw");
+
+        if (!Array.isArray(args.points) || args.points.length < 2) return fail("points must have at least 2 entries");
+        const pts = [];
+        for (let i = 0; i < args.points.length; i++) {
+            const pt = args.points[i];
+            if (!pt || typeof pt.t !== "number" || !isFinite(pt.t) || pt.t < 0 || typeof pt.v !== "number" || !isFinite(pt.v)) {
+                return fail("invalid point at index " + i);
+            }
+            if (valueKind === "normalized" && (pt.v < 0 || pt.v > 1)) {
+                return fail("normalized point value out of 0..1 at index " + i);
+            }
+            pts.push({ t: pt.t, v: pt.v, curve: pt.curve || "linear" });
+        }
+        pts.sort((a, b) => a.t - b.t);
+        const from = pts[0].t;
+        const to = pts[pts.length - 1].t;
+        if (to <= from) return fail("points must span non-zero time");
+        if (to - from > 600) return fail("at most 600 seconds at a time (real-time pass)");
+
+        const tpState = this.transportState();
+        if (isFail(tpState)) return tpState;
+        if (tpState.playing || tpState.recording) return fail("stop playback first");
+
+        const chCheck = this.component.channelByLabel(args.channel);
+        if (chCheck && chCheck.error) return fail(chCheck.error);
+
+        const inspect = this.component.knobInspect({
+            page: args.page,
+            knob: args.knob,
+            expectedTitle: args.expectedTitle,
+            autoFill: true,
+        });
+        if (inspect && inspect.error) return fail(inspect.error);
+
+        const beforeTransport = {
+            positionSeconds: tpState.position && typeof tpState.position.seconds === "number" ? Math.max(0, tpState.position.seconds) : 0,
+            loop: !!tpState.loop,
+            precount: !!tpState.precount,
+            preroll: !!tpState.preroll,
+        };
+
+        const initVal = inspect.discrete ? Math.round(pts[0].v) : pts[0].v;
+        let writeStrategy = args.writeStrategy === "alias" ? "alias" : "element";
+        let initWrite = this.component.knobWriteDirect({
+            page: args.page,
+            knob: args.knob,
+            expectedTitle: args.expectedTitle,
+            min: inspect.min,
+            max: inspect.max,
+            writeStrategy: writeStrategy,
+            [valueKind]: initVal,
+        });
+        if (initWrite && initWrite.error) return fail(initWrite.error);
+
+        // Verify element.setParamValue actually moves the plug-in knob; if unchanged on a
+        // non-trivial delta, automatically fall back to alias writes.
+        if (writeStrategy === "element" && initWrite.writeMethod === "element.setParamValue") {
+            const expectedInitRaw = valueKind === "raw"
+                ? initVal
+                : (inspect.min !== null && inspect.max !== null && inspect.max > inspect.min
+                    ? inspect.min + initVal * (inspect.max - inspect.min)
+                    : initVal);
+            if (typeof inspect.raw === "number" && Math.abs(expectedInitRaw - inspect.raw) > 1e-3) {
+                const checkAfter = this.component.knobInspect({
+                    page: args.page,
+                    knob: args.knob,
+                    expectedTitle: args.expectedTitle,
+                    autoFill: false,
+                });
+                if (checkAfter && !checkAfter.error && typeof checkAfter.raw === "number" && Math.abs(checkAfter.raw - inspect.raw) < 1e-4) {
+                    writeStrategy = "alias";
+                    initWrite = this.component.knobWriteDirect({
+                        page: args.page,
+                        knob: args.knob,
+                        expectedTitle: args.expectedTitle,
+                        min: inspect.min,
+                        max: inspect.max,
+                        writeStrategy: "alias",
+                        [valueKind]: initVal,
+                    });
+                    if (initWrite && initWrite.error) return fail(initWrite.error);
+                }
+            }
+        }
+
+        const seekRes = this.setTransport({
+            positionSeconds: from,
+            loop: false,
+            precount: false,
+            preroll: false,
+        });
+        if (isFail(seekRes)) {
+            if (inspect.raw !== null && inspect.raw !== undefined) {
+                this.component.knobWriteDirect({ page: args.page, knob: args.knob, expectedTitle: args.expectedTitle, raw: inspect.raw });
+            }
+            this.setTransport(beforeTransport);
+            return seekRes;
+        }
+
+        const autoRes = this.component.setAutomation({ channel: args.channel, mode: mode });
+        if (autoRes && autoRes.error) {
+            if (inspect.raw !== null && inspect.raw !== undefined) {
+                this.component.knobWriteDirect({ page: args.page, knob: args.knob, expectedTitle: args.expectedTitle, raw: inspect.raw });
+            }
+            this.setTransport(beforeTransport);
+            return fail(autoRes.error);
+        }
+        const beforeAutoMode = autoRes.before || "off";
+
+        const playRes = this.transport({ action: "play" });
+        if (isFail(playRes)) {
+            this.component.setAutomation({ channel: args.channel, mode: beforeAutoMode });
+            if (inspect.raw !== null && inspect.raw !== undefined) {
+                this.component.knobWriteDirect({ page: args.page, knob: args.knob, expectedTitle: args.expectedTitle, raw: inspect.raw });
+            }
+            this.setTransport(beforeTransport);
+            return playRes;
+        }
+
+        const id = newSession();
+        const now = Date.now();
+        this.autoPass = {
+            id: id,
+            document: this.document,
+            channel: args.channel,
+            page: args.page,
+            knob: args.knob,
+            expectedTitle: args.expectedTitle || inspect.title,
+            mode: mode,
+            endMode: endMode,
+            valueKind: valueKind,
+            writeStrategy: writeStrategy,
+            discrete: !!inspect.discrete,
+            min: inspect.min,
+            max: inspect.max,
+            beforeRaw: inspect.raw,
+            beforeNormalized: inspect.normalized,
+            beforeVal: valueKind === "normalized" ? inspect.normalized : inspect.raw,
+            beforeAutoMode: beforeAutoMode,
+            beforeTransport: beforeTransport,
+            points: pts,
+            from: from,
+            to: to,
+            startedAt: now,
+            lastTickAt: now,
+            deadlineAt: now + Math.ceil((to - from + 10) * 1000),
+            ticks: 0,
+            writes: 0,
+            stepMsSum: 0,
+            stepMsCount: 0,
+            latchKicked: false,
+            lastDiscreteWritten: inspect.discrete ? initVal : null,
+            firstWrite: null,
+            lastWrite: null,
+            writeMethod: initWrite.writeMethod || null,
+        };
+
+        return {
+            id: id,
+            state: "running",
+            channel: args.channel,
+            page: args.page,
+            knob: args.knob,
+            title: inspect.title,
+            mode: mode,
+            endMode: endMode,
+            valueKind: valueKind,
+            from: from,
+            to: to,
+            beforeAutoMode: beforeAutoMode,
+            beforeRaw: inspect.raw,
+            beforeNormalized: inspect.normalized,
+        };
+    }
+
+    autoTick() {
+        const p = this.autoPass;
+        if (!p) return;
+        const now = Date.now();
+        if (p.ticks > 0) {
+            p.stepMsSum += Math.max(0, now - p.lastTickAt);
+            p.stepMsCount += 1;
+        }
+        p.lastTickAt = now;
+        p.ticks += 1;
+
+        if (this.documentKey() !== p.document) {
+            this.finishAutoPass("aborted", "Active song changed during automation pass");
+            return;
+        }
+
+        const tp = this.transportPanel();
+        if (!tp) {
+            this.finishAutoPass("aborted", "Transport panel unavailable");
+            return;
+        }
+
+        const pt = tp.findParameter("primaryTime");
+        const st = tp.findParameter("start");
+        const pos = pt && typeof pt.value === "number" ? pt.value : null;
+        const playing = st ? !!st.value : false;
+
+        if (pos === null) {
+            this.finishAutoPass("aborted", "Could not read transport position");
+            return;
+        }
+        if (now > p.deadlineAt) {
+            this.finishAutoPass("aborted", "Automation pass timed out");
+            return;
+        }
+        if (!playing && (p.ticks > 15 || now - p.startedAt > 1500)) {
+            if (pos >= p.to) {
+                const finalV = p.discrete ? Math.round(p.points[p.points.length - 1].v) : p.points[p.points.length - 1].v;
+                this.component.knobWriteDirect({
+                    page: p.page,
+                    knob: p.knob,
+                    expectedTitle: p.expectedTitle,
+                    min: p.min,
+                    max: p.max,
+                    writeStrategy: p.writeStrategy,
+                    [p.valueKind]: finalV,
+                });
+                this.finishAutoPass("done", null);
+                return;
+            }
+            this.finishAutoPass("aborted", "Transport stopped before reaching end time");
+            return;
+        }
+
+        if (pos >= p.to) {
+            const endV = p.discrete ? Math.round(p.points[p.points.length - 1].v) : p.points[p.points.length - 1].v;
+            const endWr = this.component.knobWriteDirect({
+                page: p.page,
+                knob: p.knob,
+                expectedTitle: p.expectedTitle,
+                min: p.min,
+                max: p.max,
+                writeStrategy: p.writeStrategy,
+                [p.valueKind]: endV,
+            });
+            if (endWr && !endWr.error) {
+                p.writes += 1;
+                p.lastWrite = [Math.round(pos * 1000) / 1000, Math.round(endV * 100000) / 100000];
+                if (!p.firstWrite) p.firstWrite = p.lastWrite;
+            }
+            this.finishAutoPass("done", null);
+            return;
+        }
+
+        if (!playing) return;
+
+        let targetVal = evalAutoCurve(p.points, pos);
+        if (p.discrete) {
+            targetVal = Math.round(targetVal);
+            if (p.latchKicked && p.lastDiscreteWritten === targetVal) return;
+        } else if (!p.latchKicked && p.mode === "latch" && typeof p.beforeVal === "number" && Math.abs(targetVal - p.beforeVal) < 1e-4) {
+            if (p.valueKind === "normalized") {
+                targetVal = targetVal + 1e-4 <= 1 ? targetVal + 1e-4 : targetVal - 1e-4;
+            } else {
+                const span = (p.max !== null && p.min !== null && p.max > p.min) ? (p.max - p.min) * 1e-4 : 1e-4;
+                const hi = p.max !== null ? p.max : Infinity;
+                targetVal = targetVal + span <= hi ? targetVal + span : targetVal - span;
+            }
+        }
+
+        const wr = this.component.knobWriteDirect({
+            page: p.page,
+            knob: p.knob,
+            expectedTitle: p.expectedTitle,
+            min: p.min,
+            max: p.max,
+            writeStrategy: p.writeStrategy,
+            [p.valueKind]: targetVal,
+        });
+        if (wr && wr.error) {
+            this.finishAutoPass("aborted", wr.error);
+            return;
+        }
+        p.latchKicked = true;
+        if (p.discrete) p.lastDiscreteWritten = targetVal;
+        p.writes += 1;
+        if (wr && wr.writeMethod) p.writeMethod = wr.writeMethod;
+        const rec = [Math.round(pos * 1000) / 1000, Math.round(targetVal * 100000) / 100000];
+        if (!p.firstWrite) p.firstWrite = rec;
+        p.lastWrite = rec;
+    }
+
+    finishAutoPass(finalState, errMsg) {
+        const p = this.autoPass;
+        if (!p) return null;
+        this.autoPass = null;
+        const failures = [];
+
+        const stopRes = this.transport({ action: "stop" });
+        if (isFail(stopRes)) failures.push("transport.stop: " + stopRes.bridgeError);
+
+        const targetAutoMode = (finalState === "done" && p.endMode !== "restore") ? "read" : (p.beforeAutoMode || "off");
+        const autoRes = this.component ? this.component.setAutomation({ channel: p.channel, mode: targetAutoMode }) : { error: "no component" };
+        if (autoRes && autoRes.error) failures.push("setAutomation: " + autoRes.error);
+
+        if (finalState !== "done" && p.beforeRaw !== null && p.beforeRaw !== undefined && this.component) {
+            const rst = this.component.knobWriteDirect({
+                page: p.page,
+                knob: p.knob,
+                expectedTitle: p.expectedTitle,
+                min: p.min,
+                max: p.max,
+                writeStrategy: p.writeStrategy,
+                raw: p.beforeRaw,
+            });
+            if (rst && rst.error) failures.push("restoreKnob: " + rst.error);
+        }
+
+        const tpRes = this.setTransport(p.beforeTransport);
+        if (isFail(tpRes)) failures.push("setTransport: " + tpRes.bridgeError);
+
+        const summary = {
+            id: p.id,
+            state: failures.length && finalState === "done" ? "done_with_warnings" : finalState,
+            error: errMsg || null,
+            channel: p.channel,
+            page: p.page,
+            knob: p.knob,
+            title: p.expectedTitle,
+            mode: p.mode,
+            endMode: p.endMode,
+            automationModeAfter: autoRes && autoRes.after ? autoRes.after : targetAutoMode,
+            valueKind: p.valueKind,
+            writeMethod: p.writeMethod,
+            from: p.from,
+            to: p.to,
+            ticks: p.ticks,
+            writes: p.writes,
+            avgStepMs: p.stepMsCount > 0 ? Math.round((p.stepMsSum / p.stepMsCount) * 10) / 10 : null,
+            first: p.firstWrite,
+            last: p.lastWrite,
+            elapsedMs: Date.now() - p.startedAt,
+            restoreFailures: failures,
+        };
+        this.lastAutoPass = summary;
+        return summary;
+    }
+
+    knobAutoStatus(args) {
+        const reqId = args && args.id ? String(args.id) : null;
+        if (this.autoPass && (!reqId || this.autoPass.id === reqId)) {
+            const p = this.autoPass;
+            const tpState = this.transportState();
+            const pos = !isFail(tpState) && tpState.position ? tpState.position.seconds : null;
+            return {
+                id: p.id,
+                state: "running",
+                pos: pos,
+                from: p.from,
+                to: p.to,
+                ticks: p.ticks,
+                writes: p.writes,
+                elapsedMs: Date.now() - p.startedAt,
+            };
+        }
+        if (this.lastAutoPass && (!reqId || this.lastAutoPass.id === reqId)) {
+            return this.lastAutoPass;
+        }
+        return { id: reqId, state: "idle" };
+    }
+
+    knobAutoStop(args) {
+        if (!this.autoPass) {
+            return this.lastAutoPass || { id: args && args.id ? args.id : null, state: "idle" };
+        }
+        if (args && args.id && this.autoPass.id !== args.id) {
+            return fail("Active automation pass id mismatch: " + this.autoPass.id);
+        }
+        return this.finishAutoPass("aborted", "Cancelled by client");
     }
 
     // An edit command sent to the song's arrangement editor itself. Edit/Copy and
@@ -485,22 +908,311 @@ class Bridge {
         return { channel: args.channel, added: name, inserts: isFail(rack) || !rack.length ? null : rack[0].inserts };
     }
 
+    // Create an empty instrument part on an instrument track using the song's loop
+    // range and "Instrument Parts/Insert Instrument Part", then restore loop and
+    // playhead even if an error happens.
+    createPart(args) {
+        if (!args || typeof args.track !== "string" || !args.track.trim()) return fail("track is required");
+        const tpState = this.transportState();
+        if (isFail(tpState)) return tpState;
+        if (tpState.playing || tpState.recording) return fail("stop playback first");
+        if (!Host.GUI.Commands.findCommand("Instrument Parts", "Insert Instrument Part")) {
+            return fail("Instrument Parts/Insert Instrument Part command is not available");
+        }
+        const list = trackList();
+        if (!list) return fail("no song open");
+        const matches = uniqueTracks(list).filter(t => String(t.name) === String(args.track));
+        if (matches.length !== 1) return fail(matches.length ? "track name is ambiguous: " + args.track : "no track named " + args.track);
+        const mediaType = has(matches[0], "mediaType", "string") ? matches[0].mediaType : null;
+        if (mediaType !== "Music") return fail("createPart requires an instrument track (got " + (mediaType || "unknown") + ")");
+
+        const isTimeVal = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0) ||
+            (typeof v === "string" && /^\d+(\.\d+){0,3}$/.test(v));
+        if (!isTimeVal(args.start)) return fail("createPart.start must be seconds >= 0 or bars like \"9.1.1.0\"");
+        const rangeKeys = ["end", "lengthBars", "lengthBeats"].filter(k => args[k] !== undefined);
+        if (rangeKeys.length !== 1) return fail("createPart needs strictly one of end, lengthBars or lengthBeats");
+        if (args.end !== undefined && !isTimeVal(args.end)) return fail("createPart.end must be seconds >= 0 or bars like \"13.1.1.0\"");
+        if (args.lengthBars !== undefined && (typeof args.lengthBars !== "number" || Math.floor(args.lengthBars) !== args.lengthBars || args.lengthBars < 1)) {
+            return fail("createPart.lengthBars must be a positive integer");
+        }
+        if (args.lengthBeats !== undefined && (typeof args.lengthBeats !== "number" || !Number.isFinite(args.lengthBeats) || args.lengthBeats <= 0)) {
+            return fail("createPart.lengthBeats must be a positive number");
+        }
+
+        const tp = this.transportPanel();
+        if (!tp) return fail("no song open");
+        const pt = tp.findParameter("primaryTime");
+        const ls = tp.findParameter("loopStart");
+        const le = tp.findParameter("loopEnd");
+        if (!pt || !has(pt, "setValue", "function") || !ls || !le || !has(ls, "setValue", "function") || !has(le, "setValue", "function")) {
+            return fail("transport loop parameters are not available");
+        }
+
+        const beforePos = pt.value;
+        const beforeLoop = saveLoop(tp);
+        const beforeLoopEnabled = !!tpState.loop;
+        const tempo = typeof tpState.tempo === "number" && tpState.tempo > 0 ? tpState.tempo : 120;
+        const beatsPerBar = 4;
+        const inSecondsMode = typeof pt.string === "string" && pt.string.indexOf(":") >= 0;
+
+        const resolveTimeSec = (val) => {
+            if (typeof val === "number") {
+                const r = setTime(pt, val);
+                return isFail(r) ? r : pt.value;
+            }
+            if (inSecondsMode) {
+                const sec = barStringToSeconds(val, tempo, beatsPerBar);
+                if (sec === null) return fail("time must be seconds (number) or bars like \"9.1.1.0\"");
+                pt.setValue(sec, true);
+                return pt.value;
+            }
+            const r = setTime(pt, val);
+            return isFail(r) ? r : pt.value;
+        };
+
+        const startSec = resolveTimeSec(args.start);
+        if (isFail(startSec)) { pt.setValue(beforePos, true); return startSec; }
+
+        let endSec = null;
+        if (args.end !== undefined) {
+            endSec = resolveTimeSec(args.end);
+            if (isFail(endSec)) { pt.setValue(beforePos, true); return endSec; }
+        } else if (args.lengthBars !== undefined) {
+            if (typeof args.start === "string") {
+                const endBarStr = addBarsToTimeStr(args.start, args.lengthBars);
+                endSec = resolveTimeSec(endBarStr);
+                if (isFail(endSec)) { pt.setValue(beforePos, true); return endSec; }
+            } else {
+                endSec = startSec + args.lengthBars * beatsPerBar * (60 / tempo);
+            }
+        } else {
+            endSec = startSec + args.lengthBeats * (60 / tempo);
+        }
+
+        if (!Number.isFinite(endSec) || endSec <= startSec + 1e-6) {
+            pt.setValue(beforePos, true);
+            return fail("createPart range end must be after start");
+        }
+
+        const beforePartsRes = this.notes({ track: args.track, maxNotes: 0 });
+        if (isFail(beforePartsRes)) { pt.setValue(beforePos, true); return beforePartsRes; }
+        const beforeCount = beforePartsRes.parts.length;
+        const beforeSigs = beforePartsRes.parts.map(p => String(p.name) + "@" + String(p.start) + ":" + String(p.end));
+
+        const findNewParts = (partsList) => {
+            const pool = beforeSigs.slice();
+            const added = [];
+            for (let i = 0; i < partsList.length; i++) {
+                const p = partsList[i];
+                const sig = String(p.name) + "@" + String(p.start) + ":" + String(p.end);
+                const idx = pool.indexOf(sig);
+                if (idx >= 0) pool.splice(idx, 1);
+                else added.push(p);
+            }
+            return added;
+        };
+
+        const rLoop = this.setLoop({ start: startSec, end: endSec });
+        const resizeSteps = [];
+        let cmdRes = null;
+        if (!isFail(rLoop)) {
+            pt.setValue(startSec, true);
+            cmdRes = this.withTrack(args.track, () => {
+                this.command({ category: "Edit", name: "Deselect All" });
+                if (Host.GUI.Commands.findCommand("Edit", "Create Ranges on Tracks")) {
+                    this.command({ category: "Edit", name: "Create Ranges on Tracks" });
+                }
+                const ins = this.run("Instrument Parts", "Insert Instrument Part");
+                if (isFail(ins)) return ins;
+
+                let curRes = this.notes({ track: args.track, maxNotes: 0 });
+                let addedParts = isFail(curRes) ? [] : findNewParts(curRes.parts);
+                if (!addedParts.length) return ins;
+
+                const maxEndOf = (arr) => {
+                    let m = -1;
+                    for (let i = 0; i < arr.length; i++) {
+                        if (typeof arr[i].end === "number" && arr[i].end > m) m = arr[i].end;
+                    }
+                    return m;
+                };
+
+                let curEnd = maxEndOf(addedParts);
+                let dupCount = 0;
+                while (curEnd >= 0 && curEnd < endSec - 0.02 && dupCount < 64) {
+                    if (!Host.GUI.Commands.findCommand("Edit", "Duplicate")) break;
+                    const d = this.command({ category: "Edit", name: "Duplicate" });
+                    if (isFail(d) || !d.executed) break;
+                    dupCount++;
+                    resizeSteps.push("duplicate");
+                    curRes = this.notes({ track: args.track, maxNotes: 0 });
+                    if (isFail(curRes)) break;
+                    addedParts = findNewParts(curRes.parts);
+                    const nextEnd = maxEndOf(addedParts);
+                    if (!(nextEnd > curEnd + 0.005)) break;
+                    curEnd = nextEnd;
+                }
+
+                if (addedParts.length > 1 && Host.GUI.Commands.findCommand("Event", "Merge Events")) {
+                    if (beforeCount === 0) {
+                        this.command({ category: "Edit", name: "Select All on Tracks" });
+                    } else {
+                        this.setLoop({ start: Math.max(0, startSec - 0.001), end: curEnd + 0.005 });
+                        this.command({ category: "Edit", name: "Deselect All" });
+                        let rangeSelected = false;
+                        if (Host.GUI.Commands.findCommand("Edit", "Select in Loop")) {
+                            const sl = this.command({ category: "Edit", name: "Select in Loop" });
+                            if (!isFail(sl) && sl.executed) rangeSelected = true;
+                        }
+                        if (!rangeSelected && Host.GUI.Commands.findCommand("Edit", "Create Ranges on Tracks") && Host.GUI.Commands.findCommand("Edit", "Select Events in Range")) {
+                            this.command({ category: "Edit", name: "Create Ranges on Tracks" });
+                            this.command({ category: "Edit", name: "Select Events in Range" });
+                        }
+                    }
+                    const mg = this.command({ category: "Event", name: "Merge Events" });
+                    if (!isFail(mg) && mg.executed) {
+                        resizeSteps.push("merge");
+                        curRes = this.notes({ track: args.track, maxNotes: 0 });
+                        if (!isFail(curRes)) {
+                            addedParts = findNewParts(curRes.parts);
+                            curEnd = maxEndOf(addedParts);
+                        }
+                    }
+                }
+
+                if (curEnd > endSec + 0.02 && Host.GUI.Commands.findCommand("Event", "Trim End to Cursor")) {
+                    pt.setValue(endSec, true);
+                    const tr = this.command({ category: "Event", name: "Trim End to Cursor" });
+                    if (!isFail(tr) && tr.executed) resizeSteps.push("trimEnd");
+                }
+
+                if (!args.keepSelected) this.command({ category: "Edit", name: "Deselect All" });
+                return ins;
+            });
+        } else {
+            cmdRes = rLoop;
+        }
+
+        pt.setValue(beforePos, true);
+        restoreLoop(tp, beforeLoop);
+        const curState = this.transportState();
+        if (!isFail(curState) && !!curState.loop !== beforeLoopEnabled) {
+            this.command({ category: "Transport", name: "Toggle Loop" });
+        }
+
+        if (isFail(cmdRes)) return cmdRes;
+
+        const afterPartsRes = this.notes({ track: args.track, maxNotes: 0 });
+        if (isFail(afterPartsRes)) return afterPartsRes;
+        const afterCount = afterPartsRes.parts.length;
+        if (afterCount <= beforeCount) {
+            return fail("Instrument Parts/Insert Instrument Part did not create a new part on " + args.track);
+        }
+
+        const addedFinal = findNewParts(afterPartsRes.parts);
+        let createdPart = addedFinal.length ? addedFinal[0] : null;
+        if (!createdPart) {
+            createdPart = afterPartsRes.parts.reduce((best, p) => {
+                if (!best) return p;
+                const d = typeof p.start === "number" ? Math.abs(p.start - startSec) : Infinity;
+                const bd = typeof best.start === "number" ? Math.abs(best.start - startSec) : Infinity;
+                return d < bd ? p : best;
+            }, null);
+        }
+
+        const requestedEnd = Math.round(endSec * 1000) / 1000;
+        const actualEnd = createdPart && typeof createdPart.end === "number" ? createdPart.end : null;
+        const endDeltaSec = actualEnd !== null ? Math.round((actualEnd - endSec) * 1000) / 1000 : null;
+        if (endDeltaSec === null || Math.abs(endDeltaSec) > 0.05) {
+            return fail(
+                "createPart length mismatch on " + args.track +
+                ": requested end " + requestedEnd + "s, got " + actualEnd + "s (delta " + endDeltaSec + "s)"
+            );
+        }
+
+        const requestedStart = Math.round(startSec * 1000) / 1000;
+        return {
+            track: args.track,
+            created: true,
+            part: createdPart,
+            requested: { start: requestedStart, end: requestedEnd },
+            actual: { start: createdPart.start, end: actualEnd },
+            verifiedLength: true,
+            endDeltaSec: endDeltaSec,
+            resizeSteps: resizeSteps,
+            partCountBefore: beforeCount,
+            partCountAfter: afterCount,
+        };
+    }
+
     // Note edits through the "MCP Edit" task (device/EditTasks): the request goes
     // to edit-request.json, the track's parts are selected, the task's command
     // runs and writes edit-result.json. The selection is restored.
     editNotes(args) {
-        if (!Array.isArray(args.ops) || !args.ops.length) return fail("ops: one or more edit operations");
-        if (!Host.GUI.Commands.findCommand("Musical Functions", "MCP Edit")) return fail("the MCP Edit task is not installed: reinstall the device, then restart Studio One");
+        const hasOps = Array.isArray(args.ops) && args.ops.length > 0;
+        const wantsCreate = !!args.createPart;
+        if (!hasOps && !wantsCreate) return fail("ops or createPart is required");
+        if (hasOps && !Host.GUI.Commands.findCommand("Musical Functions", "MCP Edit")) {
+            return fail("the MCP Edit task is not installed: reinstall the device, then restart Studio One");
+        }
+
+        let createdPart = null;
+        let createdPartVerification = null;
+        if (wantsCreate) {
+            const created = this.createPart(Object.assign({}, args.createPart, {
+                track: args.track,
+                keepSelected: hasOps,
+            }));
+            if (isFail(created)) return created;
+            createdPart = created.part;
+            createdPartVerification = {
+                requested: created.requested,
+                actual: created.actual,
+                endDeltaSec: created.endDeltaSec,
+                verifiedLength: created.verifiedLength,
+                resizeSteps: created.resizeSteps,
+            };
+        }
+
+        const max = args.maxNotes === undefined ? 100 : args.maxNotes;
+        if (!hasOps) {
+            const afterOnly = this.notes({ track: args.track, maxNotes: max });
+            const outOnly = {
+                track: args.track,
+                createdPart: createdPart,
+                createdPartVerification: createdPartVerification,
+                applied: [],
+                errors: [],
+                notesBefore: 0,
+                regions: [],
+            };
+            if (isFail(afterOnly)) outOnly.parts = null;
+            else {
+                outOnly.notesAfter = afterOnly.parts.reduce((a, p) => a + p.noteCount, 0);
+                outOnly.parts = afterOnly.parts;
+                outOnly.truncated = afterOnly.truncated;
+            }
+            return outOnly;
+        }
+
         // Requests are in song beats; the task places notes by part-relative
         // time on Studio Pro 8. It gets each part's start, note count and first
         // notes, to match its parts and find their offsets.
         const before = this.notes({ track: args.track, maxNotes: 100000 });
         if (isFail(before)) return before;
-        const res = this.runEdit(args.track, args.ops, editParts(before.parts));
+        const res = this.runEdit(
+            args.track,
+            args.ops,
+            editParts(before.parts),
+            wantsCreate ? { keepPartSelection: true } : null,
+        );
         if (isFail(res)) return res;
-        const max = args.maxNotes === undefined ? 100 : args.maxNotes;
         const after = this.notes({ track: args.track, maxNotes: max });
         const out = { track: args.track, applied: res.applied, errors: res.errors, notesBefore: res.notesBefore, regions: res.regions };
+        if (createdPart) {
+            out.createdPart = createdPart;
+            out.createdPartVerification = createdPartVerification;
+        }
         if (isFail(after)) out.parts = null;
         else {
             out.notesAfter = after.parts.reduce((a, p) => a + p.noteCount, 0);
@@ -511,13 +1223,16 @@ class Bridge {
     }
 
     // One run of the MCP Edit task on a track's parts (selection restored).
-    runEdit(track, ops, parts) {
+    runEdit(track, ops, parts, opts) {
+        const keepPartSelection = !!(opts && opts.keepPartSelection);
         const id = newSession();
         this.mailbox.write("edit-result.json", { id: null });
         this.mailbox.write("edit-request.json", parts ? { id: id, ops: ops, parts: parts } : { id: id, ops: ops });
         const r = this.withTrack(track, () => {
-            const sel = this.command({ category: "Edit", name: "Select All on Tracks" });
-            if (isFail(sel)) return sel;
+            if (!keepPartSelection) {
+                const sel = this.command({ category: "Edit", name: "Select All on Tracks" });
+                if (isFail(sel)) return sel;
+            }
             const done = this.run("Musical Functions", "MCP Edit");
             this.command({ category: "Edit", name: "Deselect All" });
             return done;
@@ -719,6 +1434,10 @@ class Bridge {
         if (!tp) return fail("no song open");
         // End, start, end: a new start past the current end (or a new end before
         // the current start) would otherwise be refused or clamped.
+        for (const pos of [args.start, args.end]) {
+            if (pos !== undefined && !(Number.isFinite(pos) && pos >= 0) &&
+                !(typeof pos === "string" && /^\d+(\.\d+){0,3}$/.test(pos))) return fail("time must be >= 0 seconds or bars");
+        }
         if (args.end !== undefined && args.start !== undefined) { const r = setTime(tp.findParameter("loopEnd"), args.end); if (isFail(r)) return r; }
         if (args.start !== undefined) { const r = setTime(tp.findParameter("loopStart"), args.start); if (isFail(r)) return r; }
         if (args.end !== undefined) { const r = setTime(tp.findParameter("loopEnd"), args.end); if (isFail(r)) return r; }
@@ -1020,6 +1739,52 @@ function trackEvents(track) {
         });
     }
     return out;
+}
+
+function evalAutoCurve(points, t) {
+    if (!Array.isArray(points) || !points.length) return 0;
+    if (t <= points[0].t) return points[0].v;
+    for (let i = 1; i < points.length; i++) {
+        if (t <= points[i].t) {
+            const a = points[i - 1];
+            const b = points[i];
+            if (b.t === a.t || t === b.t) return b.v;
+            const kind = a.curve || "linear";
+            if (kind === "hold") return a.v;
+            const u = (t - a.t) / (b.t - a.t);
+            let shaped = u;
+            if (kind === "ease") shaped = u * u * (3 - 2 * u);
+            else if (kind === "exp") shaped = u * u;
+            else if (kind === "log") shaped = 1 - (1 - u) * (1 - u);
+            return a.v + shaped * (b.v - a.v);
+        }
+    }
+    return points[points.length - 1].v;
+}
+
+function addBarsToTimeStr(barStr, bars) {
+    const parts = String(barStr).split(".");
+    const barNum = Number(parts[0]);
+    if (!Number.isFinite(barNum)) return String(barStr);
+    parts[0] = String(barNum + bars);
+    return parts.join(".");
+}
+
+function barStringToSeconds(barStr, tempo, beatsPerBar) {
+    const parts = String(barStr).split(".");
+    if (parts.length < 1 || parts.length > 4) return null;
+    const bar = Number(parts[0]);
+    const beat = parts.length >= 2 ? Number(parts[1]) : 1;
+    const sixteenth = parts.length >= 3 ? Number(parts[2]) : 1;
+    const tick = parts.length >= 4 ? Number(parts[3]) : 0;
+    if (!Number.isFinite(bar) || bar < 1 || !Number.isFinite(beat) || beat < 1 ||
+        !Number.isFinite(sixteenth) || sixteenth < 1 || !Number.isFinite(tick) || tick < 0) {
+        return null;
+    }
+    const bpb = typeof beatsPerBar === "number" && beatsPerBar > 0 ? beatsPerBar : 4;
+    const bpm = typeof tempo === "number" && tempo > 0 ? tempo : 120;
+    const totalBeats = (bar - 1) * bpb + (beat - 1) + (sixteenth - 1) * 0.25 + tick / 480;
+    return totalBeats * (60 / bpm);
 }
 
 function bridgeConfig() {

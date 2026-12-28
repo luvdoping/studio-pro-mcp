@@ -11,6 +11,9 @@
 		<Control name="bridgeTick" type="trigger" options="receive">
 			<MidiMessage status="#90" address="#77"/>
 		</Control>
+		<foreach variable="$k" count="64">
+			<Control name="knob[$k]" title="Knob $k" type="fader" options="transmit receive public pageable"/>
+		</foreach>
 	</Controls>
 	<Mappings>
 		<!-- Component-param mappings only take effect inside <Global> (cf. CC121). -->
@@ -20,7 +23,8 @@
 			     the bridge needs no MIDI loopback on Windows; the MIDI doorbell above
 			     stays as a fallback where no timer is available. Idle ticks are cheap
 			     (one request.json read; heartbeat every 2 s). -->
-			<Timer interval="200" onTick="onTick_bridgePoll"/>
+			<Timer interval="50" onTick="onTick_bridgePoll"/>
+			<Timer interval="20" onTick="onTick_autoRunner"/>
 		</Global>
 		<DeviceMapping device="MixerConsole" name="mixer">
 			<ScrollBank target="AllBank" pagesize="256" name="channels">
@@ -37,5 +41,17 @@
 				</foreach>
 			</ScrollBank>
 		</DeviceMapping>
+		<DeviceMapping device="MusicTrackDevice" name="music">
+			<Bank target="FocusInstrument" name="instrument">
+				<Strip/>
+			</Bank>
+		</DeviceMapping>
+		<GenericMapping>
+			<Bank>
+				<foreach variable="$k" count="64">
+					<Strip name="knob[$k]"/>
+				</foreach>
+			</Bank>
+		</GenericMapping>
 	</Mappings>
 </ControlSurface>

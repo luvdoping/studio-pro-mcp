@@ -4,7 +4,20 @@
 
 A local Model Context Protocol server for Fender Studio Pro 8 and Studio One. Start with a synthetic four-channel session, connect a local assistant over stdio, then inspect the open mixer or compare exported WAVs.
 
-**0.5.0-rc.1** · MIT · Community fork · [Русский](README.ru.md) · [67 tools](docs/TOOLS.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+**0.6.0-rc.1** · MIT · Community fork · [Русский](README.ru.md) · [91 tools](docs/TOOLS.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+
+## Start with a question
+
+| Question | Tools |
+| --- | --- |
+| Where does this vocal go twice? | `live_channels`, `live_routing`, `live_mix_audit` |
+| What changed across a processor? | `inspector_compare` for one Windows signal path or `audio_compare_windows` for two WAVs |
+| Is the beat tuned below A4 = 440 Hz? | `audio_detect_key`, `audio_detect_chords`, `audio_harmonic_audit` for key, BPM, tuning and aligned stems |
+| Are doubles trailing the lead? | `vocal_analyze` on separate exports |
+| Which controls are mapped? | `live_plugin_knobs_scan` and `live_plugin_preset` in full mode |
+| Which export retained more punch? | `audio_latest_mixdown` and `audio_mixdown_versions` |
+
+[Build and test Windows Inspector and Serum](docs/WINDOWS.md) · [What has been verified](docs/VALIDATION.md)
 
 ## Try it in a minute
 
@@ -33,9 +46,9 @@ Set `STUDIO_MCP_MODE` in the MCP client's server environment and restart the ser
 
 | Mode | Tools | When to use it |
 | --- | ---: | --- |
-| `read` (default) | 21 | Explore saved songs, current routing, levels, inserts and sends. Analyze local WAVs without writing plots. |
-| `review` | 22 | Adds `live_mixer_review` for one volume, pan, mute or solo change. Requires a saved document and stopped transport. |
-| `full` | 67 | Also exposes direct operations including transport, recording, saves, automation, edits, commands, snapshots and capture. Many execute immediately. Use on a disposable copy first. |
+| `read` (default) | 31 | Explore saved songs, current routing, levels, inserts and sends. Analyze local WAVs without writing plots. |
+| `review` | 32 | Adds `live_mixer_review` for one volume, pan, mute or solo change. Requires a saved document and stopped transport. |
+| `full` | 91 | Also exposes direct operations including transport, recording, saves, automation, edits, commands, snapshots and capture. Some direct operations accept confirmation without a preview. Use on a disposable copy first. |
 
 `live_eval` is disabled in every mode. Mode selection restricts the server's tools. Other local processes with access to the device mailbox are outside that boundary. Read [privacy and limitations](SECURITY.md) before connecting an assistant.
 
@@ -74,10 +87,12 @@ For custom paths set `STUDIO_ONE_PROFILE`, `STUDIO_ONE_SONGS` or `STUDIO_ONE_MCP
 
 ## Compatibility and status
 
-- RC checked against a simulated host, real MCP client sessions and synthetic WAVs on Linux. Real Studio Pro 8, Studio One and capture backends still need validation on Windows and macOS. Linux is for offline use and tests.
-- Windows loopback can include **all** applications on the output device and can miss exclusive ASIO. Use an exported WAV. A bounce measures a single rendered track and edits the song. The dedicated Audio Inspector VST3 and automatic third-party parameter discovery are planned separately.
+- Windows checks cover an existing Studio Pro 8 installation, a live master signal, synthetic audio, native IPC and MCP clients. Full installation and real paired measurements remain open. Linux is for offline use and tests.
+- Windows loopback can include **all** applications on the output device and can miss exclusive ASIO. Use an exported WAV. A bounce measures a single rendered track and edits the song. An optional Windows VST3 taps the signal inside the host. Control Link scans only mapped controls and can change focus.
 - The surface maps up to 256 strips, 16 insert slots and 8 sends per strip. Plug-in control depends on the IDs the host exposes. No universal VST3 or AU support is claimed.
 - Use `npm test` for offline tests. See [Contributing](CONTRIBUTING.md) for a reproducible report. Please share only synthetic examples.
+
+For a pre-merge checkout run `git switch integration/local-features` after cloning and before `npm ci`. The 0.5 release retains its 67 tools.
 
 ## Follow development
 

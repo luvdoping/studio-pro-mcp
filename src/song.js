@@ -46,30 +46,28 @@ export function buildTimeline(songRoot) {
   const keys = kids(byXid(ctx, 'keySignatureMap'))
     .map((k) => ({ start: num(k.attrs.start), root: num(k.attrs.root), scale: k.attrs.scale || '' }));
 
-  // Tempo ramps (curveType != 0) are treated as steps; exact for the common constant case.
-  const beatsToSeconds = (beats) => {
-    let secs = 0;
-    for (let i = 0; i < tempoSegs.length; i++) {
-      const seg = tempoSegs[i];
-      const end = i + 1 < tempoSegs.length ? tempoSegs[i + 1].start : Infinity;
-      if (beats <= seg.start) break;
-      secs += (Math.min(beats, end) - seg.start) * seg.secPerBeat;
-    }
-    return secs;
+  // Approximate non-step segments as linear BPM over beats. The host's
+  // curve tension is not documented. Integrate and invert the same model.
+  const slope=i=>{
+    const a=tempoSegs[i],b=tempoSegs[i+1];
+    return a.curve && b && b.start>a.start ? (a.secPerBeat/b.secPerBeat-1)/(b.start-a.start) : 0;
   };
-
-  const secondsToBeats = (secs) => {
-    let beats = 0;
-    let left = secs;
-    for (let i = 0; i < tempoSegs.length && left > 0; i++) {
-      const seg = tempoSegs[i];
-      const end = i + 1 < tempoSegs.length ? tempoSegs[i + 1].start : Infinity;
-      const segSecs = (end - seg.start) * seg.secPerBeat;
-      const take = Math.min(left, segSecs);
-      beats = seg.start + take / seg.secPerBeat;
-      left -= take;
+  const elapsed=(i,n)=>{
+    const k=slope(i);
+    return tempoSegs[i].secPerBeat*(k ? Math.log1p(k*n)/k : n);
+  };
+  const beatsToSeconds=beats=>tempoSegs.reduce((sum,s,i)=>sum+
+    elapsed(i,Math.max(0,Math.min(beats,tempoSegs[i+1]?.start??Infinity)-s.start)),0);
+  const secondsToBeats=secs=>{
+    if(secs<=0) return 0;
+    for(const [i,s] of tempoSegs.entries()){
+      const duration=elapsed(i,(tempoSegs[i+1]?.start??Infinity)-s.start);
+      if(secs<=duration){
+        const k=slope(i),u=secs/s.secPerBeat;
+        return s.start+(k?Math.expm1(k*u)/k:u);
+      }
+      secs-=duration;
     }
-    return beats;
   };
 
   // Bar/beat, 1-based like Studio One's ruler. Beats here are in units of the
@@ -97,14 +95,13 @@ export function buildTimeline(songRoot) {
   };
 
   return {
-    tempo: tempoSegs.map((s) => ({ atBeat: s.start, bpm: round(60 / s.secPerBeat, 2), ramp: s.curve !== 0 })),
+    tempo: tempoSegs.map((s) => ({ atBeat: s.start, bpm: round(60 / s.secPerBeat, 2), ramp: s.curve !== 0, ...(s.curve ? {curveType:s.curve, estimate:"linear BPM over beats"} : {}) })),
     timeSignatures: sigSegs.map((s) => ({ atBeat: s.start, signature: `${s.num}/${s.den}` })),
     keys,
     lengthSeconds: num(root && root.attrs.length, null),
     at,
+    secondsToBeats, beatsToSeconds,
     atSeconds: (secs) => at(secondsToBeats(secs)),
-    secondsToBeats,
-    beatsToSeconds,
     span: (start, length) => ({
       start: at(start),
       lengthBeats: round(length),
@@ -375,7 +372,13 @@ export function readSong(path) {
   const transport = zip.xml('Devices/transportdevice.xml');
 
   const root = byXid(song, 'Root') || child(song, 'Attributes');
-  const tracks = kids(byXid(root, 'Tracks')).map((tr) => readTrack(tr, t, media));
+  const visit=(list,folders=[])=>kids(list).flatMap(tr=>{
+    const item=readTrack(tr,t,media);
+    if(folders.length) item.folders=folders;
+    const sub=byXid(tr,'Tracks') || byXid(tr,'SubTracks');
+    return sub ? [item,...visit(sub,[...folders,item.name])] : [item];
+  });
+  const tracks=visit(byXid(root,'Tracks'));
   const markerTrack = tracks.find((tr) => tr.type === 'MarkerTrack');
   const arranger = tracks.find((tr) => tr.type === 'ArrangerTrack');
   const mixer = readMixer(zip.xml('Devices/audiomixer.xml'), zip);
@@ -433,6 +436,7 @@ export function summarizeSong(s) {
     sections: s.sections.map((x) => `${x.name} @ bar ${x.start.bar}`),
     tracks: s.tracks.map((tr) => ({
       name: tr.name,
+      ...(tr.folders ? {folders:tr.folders} : {}),
       type: tr.mediaType || tr.type,
       events: tr.events.length,
       notes: tr.events.some((e) => e.notes) ? tr.events.reduce((n, e) => n + (e.notes?.length || 0), 0) : undefined,
