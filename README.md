@@ -1,10 +1,20 @@
-# Studio Pro MCP
+<h1 align="center">🎛️ Studio Pro MCP</h1>
 
-**Find the double route. Check the mix in mono. Preview a fader move before it lands.**
+<p align="center"><b>Fender Studio Pro 8 · Studio One</b><br>Ask about your mix. Preview the changes. Keep control of the session.</p>
 
-A local Model Context Protocol server for Fender Studio Pro 8 and Studio One. Start with a synthetic four-channel session, connect a local assistant over stdio, then inspect the open mixer or compare exported WAVs.
+<p align="center">
+  <a href="https://github.com/luvdoping/studio-pro-mcp/pull/1"><img alt="v0.6.0-rc.1" src="https://img.shields.io/badge/v0.6.0--rc.1-6840C8?style=for-the-badge"></a>
+  <a href="docs/TOOLS.md"><img alt="91 tools" src="https://img.shields.io/badge/91%20tools-146B81?style=for-the-badge"></a>
+  <a href="ROADMAP.md"><img alt="Active development" src="https://img.shields.io/badge/Active%20development-137559?style=for-the-badge"></a>
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/MIT-34384C?style=for-the-badge"></a>
+</p>
 
-**0.6.0-rc.1** · MIT · Community fork · [Русский](README.ru.md) · [91 tools](docs/TOOLS.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a>　 /　 <a href="docs/TOOLS.md">Tools</a> · <a href="ROADMAP.md">Roadmap</a> · <a href="CHANGELOG.md">Changelog</a></p>
+
+Studio Pro MCP connects an AI assistant to your DAW through a local Model Context Protocol server. Ask it to trace a vocal through the mixer, flag duplicate routes or compare two WAV exports. It starts in read-only mode.
+
+> [!NOTE]
+> **More updates are coming.** Follow [Releases](https://github.com/luvdoping/studio-pro-mcp/releases) for new versions. This is the 91-tool preview. [Check the test results](docs/VALIDATION.md) before installing.
 
 ## Start with a question
 
@@ -19,7 +29,7 @@ A local Model Context Protocol server for Fender Studio Pro 8 and Studio One. St
 
 [Build and test Windows Inspector and Serum](docs/WINDOWS.md) · [What has been verified](docs/VALIDATION.md)
 
-## Try it in a minute
+## 🚀 Try it in a minute
 
 Install Node.js 22 or 24 and Git. Run these commands in a terminal.
 
@@ -94,7 +104,7 @@ For custom paths set `STUDIO_ONE_PROFILE`, `STUDIO_ONE_SONGS` or `STUDIO_ONE_MCP
 
 For a pre-merge checkout run `git switch integration/local-features` after cloning and before `npm ci`. The 0.5 release retains its 67 tools.
 
-## Follow development
+## ⭐ Follow development
 
 This project is maintained as a community fork. Planned improvements and their acceptance tests live in the [roadmap](ROADMAP.md). Check [Releases](https://github.com/luvdoping/studio-pro-mcp/releases) and [Changelog](CHANGELOG.md) for update notes. On GitHub choose **Watch → Custom → Releases** for notifications. Updates are manual. If this saves you a mix recall, a star helps other producers find it.
 
@@ -103,3 +113,20 @@ Before upgrading, read the release notes and back up your installation. For a cl
 ## Credits
 
 Independent, unofficial fork based on [b4blue/fender-studio-mcp at ee95231](https://github.com/b4blue/fender-studio-mcp/tree/ee95231f6b2752c240c3ad2327b9b4654880d08e) by Boris Miljkovic, built on [NeanderthalMan/studio-one-mcp](https://github.com/NeanderthalMan/studio-one-mcp) by Adam Morgan. Original notices retained under the [MIT License](LICENSE). No affiliation with Fender or PreSonus.
+
+---
+
+<h2 align="center">🎧 LUVDOPING</h2>
+
+<p align="center">Music and mixes by LUVDOPING · Maintainer of this community fork</p>
+
+<p align="center">
+  <a href="https://t.me/luvdoping"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-167AAF?style=for-the-badge&amp;logo=telegram&amp;logoColor=white"></a>
+  <a href="https://www.instagram.com/luvdoping/"><img alt="Instagram" src="https://img.shields.io/badge/Instagram-BB276A?style=for-the-badge&amp;logo=instagram&amp;logoColor=white"></a>
+  <a href="https://vk.com/luvdoping"><img alt="VK" src="https://img.shields.io/badge/VK-1265D4?style=for-the-badge&amp;logo=vk&amp;logoColor=white"></a>
+</p>
+
+<p align="center">Find LUVDOPING on<br>
+  <a href="https://music.yandex.ru/search?text=LUVDOPING"><img alt="Yandex Music" src="https://img.shields.io/badge/Yandex%20Music-A64E08?style=for-the-badge"></a>
+  <a href="https://open.spotify.com/search/LUVDOPING/artists"><img alt="Spotify" src="https://img.shields.io/badge/Spotify-117641?style=for-the-badge&amp;logo=spotify&amp;logoColor=white"></a>
+</p>
