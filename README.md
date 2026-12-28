@@ -127,6 +127,6 @@ Independent, unofficial fork based on [b4blue/fender-studio-mcp at ee95231](http
 </p>
 
 <p align="center">Find LUVDOPING on<br>
-  <a href="https://music.yandex.ru/search?text=LUVDOPING"><img alt="Yandex Music" src="https://img.shields.io/badge/Yandex%20Music-A64E08?style=for-the-badge"></a>
-  <a href="https://open.spotify.com/search/LUVDOPING/artists"><img alt="Spotify" src="https://img.shields.io/badge/Spotify-117641?style=for-the-badge&amp;logo=spotify&amp;logoColor=white"></a>
+  <a href="https://music.yandex.ru/artist/27017677"><img alt="Yandex Music" src="https://img.shields.io/badge/Yandex%20Music-A64E08?style=for-the-badge"></a>
+  <a href="https://open.spotify.com/artist/4lr2U4i333QYZgVRmtAi2h"><img alt="Spotify" src="https://img.shields.io/badge/Spotify-117641?style=for-the-badge&amp;logo=spotify&amp;logoColor=white"></a>
 </p>

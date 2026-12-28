@@ -102,6 +102,6 @@ npm run demo
 </p>
 
 <p align="center">Ищи LUVDOPING на площадках<br>
-  <a href="https://music.yandex.ru/search?text=LUVDOPING"><img alt="Яндекс Музыка" src="https://img.shields.io/badge/%D0%AF%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%20%D0%9C%D1%83%D0%B7%D1%8B%D0%BA%D0%B0-A64E08?style=for-the-badge"></a>
-  <a href="https://open.spotify.com/search/LUVDOPING/artists"><img alt="Spotify" src="https://img.shields.io/badge/Spotify-117641?style=for-the-badge&amp;logo=spotify&amp;logoColor=white"></a>
+  <a href="https://music.yandex.ru/artist/27017677"><img alt="Яндекс Музыка" src="https://img.shields.io/badge/%D0%AF%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%20%D0%9C%D1%83%D0%B7%D1%8B%D0%BA%D0%B0-A64E08?style=for-the-badge"></a>
+  <a href="https://open.spotify.com/artist/4lr2U4i333QYZgVRmtAi2h"><img alt="Spotify" src="https://img.shields.io/badge/Spotify-117641?style=for-the-badge&amp;logo=spotify&amp;logoColor=white"></a>
 </p>
