@@ -2,7 +2,9 @@
 
 ## Unreleased · Session checks and recall
 
-- 93 tools across read (32), review (33) and full (93). Added index-only `live_session_check` and pair diagnostics via `inspector_preflight`.
+- Added `live_chain_audit` with audible repeated playback, single-use approvals, isolated bypass steps, read-back and control passes. `inspector_compare` also locates spectral changes on aligned audio without toggling inserts.
+
+- 94 tools across read (32), review (33) and full (94). Added index-only `live_session_check` and pair diagnostics via `inspector_preflight`.
 - **Migration:** restore now needs a preview and a single-use plan. Track routing checks both destinations via updated MCP Track Edit. See [recipes](docs/RECIPES.md).
 - Inspector now shares the nine-band WAV image, midrange focus, true peak and non-boosting listening trims. Seven legacy bands remain available.
 - Added rhythmic stem consensus, repeated-pulse tempo refinement, drums-only analysis and semitone-boundary warnings.

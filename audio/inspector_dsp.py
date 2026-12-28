@@ -1,4 +1,5 @@
 """Bounded analyzer windows. Never opens a device or controls transport."""
+import base64
 import json
 import sys
 import os
@@ -146,6 +147,10 @@ def compare(a,b,sr,ends,limit):
         monitorTrimDb={k: common - v['lufs'] for k, v in [('pre', pre), ('post', post)]},
         bandDeltas9={k: spatial_delta(v, post['bands9'][k]) for k, v in pre['bands9'].items()},
         midrangeDelta250to2000=spatial_delta(pre['midrange250to2000'], post['midrange250to2000']))
+    # POST timeline origin after common-end trimming, lag alignment and crop.
+    origin = (min(ends)-max(0,-lag)-len(b))/sr if positioned else 0
+    result.update(spectralTimebase='song' if positioned else 'aligned_window',
+                  spectralChanges=spectral_changes(a, b, sr, trim, origin))
     flags=[]
     if post['clippedSamples']: flags.append('post_full_scale')
     if polarity<0: flags.append('polarity_reversed')
@@ -161,9 +166,87 @@ def compare(a,b,sr,ends,limit):
     return result
 
 
+# Fine bands for listening checks. Compare whole-excerpt LUFS and local
+# spectral balance separately so a broadband compressor is not a de-esser.
+def spectral_changes(a, b, sr, trim, start):
+    size, hop = round(.08*sr), round(.02*sr)
+    edges = np.array([1200, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500])
+    bins = np.fft.rfftfreq(size, 1/sr)
+    taper = np.hanning(size)[:, None]
+    def power(x):
+        frames = np.lib.stride_tricks.sliding_window_view(x, size, axis=0)[::hop].transpose(0, 2, 1)
+        p = (abs(np.fft.rfft(frames*taper, axis=1))**2).mean(axis=2)*2/(size*(taper**2).sum())
+        return np.column_stack([p[:, (bins>=lo)&(bins<hi)].sum(axis=1)
+                                for lo, hi in [(80, 16000), *zip(edges, edges[1:])]])
+    x, y = power(a), power(b)
+    def log(p):
+        return 10*np.log10(np.maximum(p, 1e-16))
+    active = np.minimum(log(x[:, 0]), log(y[:, 0])) > -65
+    if active.sum() < 5:
+        return None
+    changes = []
+    for i, (lo, hi) in enumerate(zip(edges, edges[1:]), 1):
+        share_a = log(x[:, i])-log(x[:, 0])
+        share_b = log(y[:, i])-log(y[:, 0])
+        mask = active & (np.maximum(share_a, share_b)>-32) & (np.minimum(share_a, share_b)>-55)
+        if mask.sum() < 3:
+            continue
+        change = share_b-share_a
+        matched = log(y[:, i])-log(x[:, i])+trim
+        # Both tests must agree for at least three consecutive frames.
+        signed = np.where(mask & (matched*change>0),
+                          np.sign(change)*np.minimum(abs(matched), abs(change)), 0.)
+        scores = [np.lib.stride_tricks.sliding_window_view(sign*signed, 3).min(axis=1)
+                  for sign in [1, -1]]
+        def region(score):
+            j = int(score.argmax())
+            left, right = j, j+2
+            if score[j]<1.5:
+                return None
+            sign = np.sign(signed[j])
+            while left and sign*signed[left-1]>=1.5:
+                left -= 1
+            while right+1<len(mask) and sign*signed[right+1]>=1.5:
+                right += 1
+            return dict(start=round(start+left*hop/sr, 4), end=round(start+(right*hop+size)/sr, 4),
+                        sustainedDb=round(float(score[j]*sign), 2))
+        changes.append(dict(hz=[int(lo), int(hi)],
+                            matchedDb=round(float(log(y[mask,i].sum())-log(x[mask,i].sum())+trim), 2),
+                            rise=region(scores[0]), fall=region(scores[1])))
+    return changes
+
+
+def chain_delta(off, on, sr, start):
+    raw_peaks = dict(onPeakDbfs=round(float(db(abs(on).max())), 3),
+                     offPeakDbfs=round(float(db(abs(off).max())), 3))
+    lag, conf, polarity = align(off, on, sr)
+    result = dict(lagFrames=lag, alignmentConfidence=round(conf, 5), polarity=polarity, **raw_peaks)
+    if conf < .75 or polarity < 0:
+        return dict(result, refusal='ambiguous alignment, silence or polarity change')
+    n = len(on)-abs(lag)
+    off = off[max(0,-lag):max(0,-lag)+n]
+    on = on[max(0,lag):max(0,lag)+n]
+    a, b = [pyln.Meter(sr).integrated_loudness(x) for x in (off, on)]
+    if not np.isfinite([a,b]).all() or min(a,b)<-60:
+        return dict(result, refusal='below useful level')
+    changes = spectral_changes(off, on, sr, a-b, start+max(0,lag)/sr)
+    if changes is None:
+        return dict(result, refusal='too few active frames')
+    def crest(x):
+        return float(db(abs(x).max())-db(rms(x)))
+    return dict(result, deltaLu=round(float(b-a), 3), crestDeltaDb=round(crest(on)-crest(off), 3),
+                onLufs=round(float(b), 2), bands=changes)
+
+
 def main(spec):
     sr=spec['rate']
-    limit=round(sr*spec['seconds'])
+    limit=int(np.floor(sr*spec['seconds']+.5)) if spec['mode']=='chain' else round(sr*spec['seconds'])
+    if spec['mode']=='chain':
+        pair = [np.frombuffer(base64.b64decode(raw, validate=True), dtype='<f4').astype(float)
+                .reshape(limit, spec['channels']) for raw in spec['pair']]
+        if len(pair)!=2 or any(not np.isfinite(x).all() or abs(x).max()>1e8 for x in pair):
+            raise ValueError('invalid repeat capture')
+        return chain_delta(*pair, sr, spec['start'])
     pcm=np.fromfile(spec['path'],dtype='<f4').astype(float)
     if not np.isfinite(pcm).all() or len(pcm)==0 or abs(pcm).max()>1e8:
         raise ValueError('invalid audio')

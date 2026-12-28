@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/luvdoping/studio-pro-mcp/pull/1"><img alt="v0.6.0-rc.1" src="https://img.shields.io/badge/v0.6.0--rc.1-6840C8?style=for-the-badge"></a>
-  <a href="docs/TOOLS.md"><img alt="93 команды" src="https://img.shields.io/badge/93%20%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D1%8B-146B81?style=for-the-badge"></a>
+  <a href="docs/TOOLS.md"><img alt="94 команды" src="https://img.shields.io/badge/94%20%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D1%8B-146B81?style=for-the-badge"></a>
   <a href="ROADMAP.md"><img alt="В разработке" src="https://img.shields.io/badge/%D0%92%20%D1%80%D0%B0%D0%B7%D1%80%D0%B0%D0%B1%D0%BE%D1%82%D0%BA%D0%B5-137559?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/MIT-34384C?style=for-the-badge"></a>
 </p>
@@ -14,7 +14,7 @@
 Studio Pro MCP связывает ИИ-ассистента со студией через локальный сервер Model Context Protocol. Попроси его проследить путь вокала до мастера, найти двойную маршрутизацию или сравнить два WAV-экспорта. По умолчанию доступно только чтение.
 
 > [!NOTE]
-> **Проект будет обновляться.** Новые версии появятся в [Releases](https://github.com/luvdoping/studio-pro-mcp/releases). Здесь тестовая версия с 93 командами. Перед установкой посмотри [результаты проверок](docs/VALIDATION.md).
+> **Проект будет обновляться.** Новые версии появятся в [Releases](https://github.com/luvdoping/studio-pro-mcp/releases). Здесь тестовая версия с 94 командами. Перед установкой посмотри [результаты проверок](docs/VALIDATION.md).
 
 ## Что можно проверить
 
@@ -23,6 +23,7 @@ Studio Pro MCP связывает ИИ-ассистента со студией 
 | Проверить транспорт, запись и точки измерения | `live_session_check` без названий проекта, затем `inspector_preflight` для пары PRE/POST в режиме full |
 | Вернуть микс по снимку | `live_mix_snapshot` с предпросмотром и одноразовым планом. [Примеры](docs/RECIPES.md) |
 | Найти дубли маршрутов и отличить одноимённые каналы | `live_routing`, `live_channels`, `live_mix_audit` |
+| Где усиливается резкость? | [Проверить эффекты по очереди](docs/RECIPES.md#chain-audit) через `live_chain_audit` на копии проекта. Будет слышно воспроизведение. |
 | Сравнить мастер до и после обработки | `audio_compare_windows` для двух WAV или `inspector_compare` для одного тракта в Windows |
 | Оценить тональность, BPM, аккорды и отклонение от 440 Гц | `audio_detect_key`, `audio_detect_chords`, `audio_harmonic_audit` для микса и стемов |
 | Найти сибилянты и расхождения даблов | `vocal_analyze` для отдельных файлов |
@@ -70,7 +71,7 @@ npm run demo
 | --- | ---: | --- |
 | `read` | 32 | Включён по умолчанию. Чтение с диска и из DAW, аудит маршрутов, анализ WAV. |
 | `review` | 33 | Дополнительно одна правка громкости, панорамы, mute или solo. Сначала предпросмотр, после одобрения одноразовый код в той же сессии. Срок 90 секунд. |
-| `full` | 93 | Прямые команды, в том числе сохранение, запись, редактирование событий, настройка плагинов и снимки микса. Прямые правки могут требовать только `confirm=true` без предпросмотра. Для проверки используйте копию проекта. |
+| `full` | 94 | Прямые команды, в том числе сохранение, запись, редактирование событий, настройка плагинов и снимки микса. Прямые правки могут требовать только `confirm=true` без предпросмотра. Для проверки используйте копию проекта. |
 
 `live_eval` отключён. В `review` остановите транспорт и откройте ранее сохранённую песню. Если открылась другая сессия или фейдер уже изменён, потребуется повторный предпросмотр. За подтверждение человеком отвечает MCP-клиент. [Примеры вызовов](docs/RECIPES.md).
 

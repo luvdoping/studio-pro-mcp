@@ -4,7 +4,7 @@ The public 0.5 baseline has 67 tools. This branch retains all 67 and adds 26. It
 
 | Component | Baseline retained | Integrated behavior |
 | --- | --- | --- |
-| Server | stdio, read by default, review ticket, full access, guide and demo | 32 / 33 / 93 cumulative tools. Session and routing resources. Full-mode workflows. Serial Control Link operations. |
+| Server | stdio, read by default, review ticket, full access, guide and demo | 32 / 33 / 94 cumulative tools. Session and routing resources. Full-mode workflows. Serial Control Link operations. |
 | Device | Meter strip indexes and host-side mixer guard | Document-scoped protocol 2, stale request rejection, 64 mapped controls per page, automation runner, empty MIDI parts. |
 | Songs | Track versus event timebase, autosaves and comparisons | Nested folders, duplicate name detection, approximate tempo ramps, timing and groove operations. |
 | Mixer | Snapshot diff and versioned storage, long bounce timeout | Routing, gain plans, native parameter aliases, slot checks, cached plug-in scans and preset plans. Shared labels require exact selectors. Legacy snapshots still skip duplicates. |
@@ -19,6 +19,9 @@ The public 0.5 baseline has 67 tools. This branch retains all 67 and adds 26. It
 - An existing Studio Pro 8 installation on a disposable song answered the new server's read requests. The existing Inspector returned a master signal via resident file RPC to the candidate. A separate existing client measured the same point via the live pipe. Short runs showed no new Inspector drops. Playback stopped and the original position and solo state were checked. No song was saved.
 
 - A subsequent Windows host run with the existing bridge and Inspector measured a 3 s stereo window at 44.1 kHz from two active taps via resident file RPC. A 0.5 linear fader yielded −6.0206 LU POST minus PRE, zero residual lag, no reported Inspector drops and near-zero relative attenuation. The preview restored one volume and two mute values with read-back. The host UI was needed to restore a localized main output missing from the Edit Task list. A new routeCheck guard rejects unverified paths. Its positive case is covered by a host fixture only.
+
+- A real Windows stdio run of `live_chain_audit` used an active instrumental master and an empty vocal path as a negative control. Four audible passes covered the same 1.5 s. Both controls and the temporary EQ bypass had 0 LU difference and 0 samples of lag. No candidate was flagged. The cursor, rack, mixer, solo count and file hash matched afterwards. This does not validate attribution on a populated vocal chain.
+- A synthetic 3.4 kHz burst with a gain offset tested band, direction and timing. Separate tests cover a fixed gain with 2048 samples of latency, polarity, incoherence, a stale plan, unstable controls, a lost reply and a replaced slot. These exception paths used fixtures.
 
 ## Still open
 

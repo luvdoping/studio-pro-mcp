@@ -82,3 +82,25 @@ Use `role="drums"` for rhythm only. Compare `overall.tempoConsensus.candidates` 
 Для барабанов укажите роль `drums`. Оценка темпа учитывает несколько повторов и варианты по стемам. При близких оценках проверьте удвоенный темп. Если `tuningBoundaryAmbiguous` истинно, проверьте соседнюю ноту и строй вручную.
 
 Give `audio_harmonic_audit` aligned exports with an identical time origin. For example, `{"sources":[{"role":"instrumental","file":"beat.wav"},{"role":"vocal","file":"lead.wav"}],"duration":20}`. Use absolute paths in your client. Check the estimated A4, confidence, key changes and tuning conflicts before trying pitch correction. Try `vocal_analyze` with `{"file":"lead.wav","doubles":["take.wav"],"checks":["alignment","sibilance"]}`. Source clips from a saved song do not reproduce the processed mixer or edit timing. Use aligned exports for timing decisions.
+
+## Chain audit
+
+Use a disposable copy, quiet monitors and a short phrase with an active signal. Keep protection and limiting engaged. Never select safety processors. The test is audible and bypass can increase level before the analyzer sees it. Do not edit or switch documents during the run. Confirm the Inspector is downstream in the same project. A master tap includes other channels. For vocal attribution prefer a tap on the vocal bus after the selected slots.
+
+1. In full mode inspect `live_session_check`, `live_channels`, `live_inserts` and `inspector_list`. Use a fresh exact selector and unique tap. Stop playback. Turn off looping, count-in, pre-roll and punch. The target must have automation off.
+2. Example preview for `live_chain_audit`. Replace the selector, slots and tap with actual values. Times in seconds, slots zero-based. Choose 1–4 active slots, 1–4 seconds and 0.25–2 seconds of warm-up before the excerpt. Use an explicit tap ID for duplicate labels.
+
+```json
+{"preview":true,"channel":{"label":"Voice","index":4,"kind":"bus"},"slots":[0,2],"tap":{"point":"VOX_POST"},"start":15,"seconds":2,"warmup":0.6}
+```
+
+3. Inspect the returned names and number of passes. After approval in the same server process, resend the same inputs with `preview=false`, `confirm=true` and the returned `planId` within 120 seconds. Set a generous client timeout. The server holds the bridge mailbox. No unattended use. A crash or disconnection may require manual recovery.
+4. The tool measures two original passes, one pass for each bypass and a final control. The original slot is restored before the next test. A temporary Inspector PCM transfer is read locally and removed. No WAV is requested. The tool never reroutes, saves, solos or changes monitor level. Loudness matching happens in analysis only.
+5. Check `restored`, `complete`, `repeatable`, `skippedSlots` and each refusal. A failed or partial run returns an MCP error with details. On a recovery warning check the original rack and cursor manually. Matching names cannot detect a same-name replacement or changes inside the plug-in.
+6. `boosts` and `cuts` rank up to six listening candidates each. Enabled minus bypassed includes interactions downstream. Ten bands span 1.2–12.5 kHz. A candidate needs at least 1.5 dB in the same direction in both LUFS-matched level and local spectral share for three successive 80 ms windows spaced 20 ms apart. `sustainedDb` is the weaker of those changes across the strongest such run. `matchedDb` summarizes the band over eligible frames. Event boundaries are approximate song seconds. Quiet bands, high drift, ambiguous signals or tails longer than the warm-up can prevent useful findings. Listen before making a tonal judgment. An empty list can also mean the selected channel was silent.
+
+For simultaneous PRE/POST without bypass use `inspector_compare`. Check `spectralTimebase` before reading `spectralChanges`. Only `song` denotes timeline seconds. `aligned_window` starts at zero.
+
+**По-русски**. Работайте на копии с тихим мониторингом. Оставьте защитные лимитеры включёнными. Выберите точку Inspector после исследуемых эффектов и активную фразу. Получите предпросмотр, проверьте слоты и только после согласования отправьте те же параметры с одноразовым подтверждением. Пока идёт тест, не переключайте проект. Отключение эффекта может сделать звук громче. Выравнивание громкости применяется только к расчёту.
+
+Сначала проверьте возврат микшера и курсора (`restored`), завершение (`complete`) и повторяемость (`repeatable`). В `boosts` и `cuts` указано, где с включённым эффектом полоса усилилась или ослабла. Время дано в секундах песни. Прослушайте эти места отдельно. На мастере результат зависит от всего микса, а тишина на входе вокальной шины ничего не говорит о её обработке. Если связь оборвалась, проверьте воспроизведение, bypass и курсор вручную.

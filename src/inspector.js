@@ -124,14 +124,14 @@ export function inspectorTools(register,guard,z,call){
   register('inspector_preflight','Check one PRE/POST pair before capture. Reports metadata and recent meter activity only. No transport change, audio file or GR estimate.',{
     pre:selector,post:selector,seconds:z.number().min(.5).max(6).optional()
   },guard(a=>preflight(a)));
-  register('inspector_compare','Compare two recent aligned windows. Returns monitorTrimDb, bandDeltas9 and midrangeDelta250to2000 when aligned. Relative attenuation is an estimate, not the plugin GR meter.',{
+  register('inspector_compare','Compare two recent aligned windows. Returns monitorTrimDb, bandDeltas9, midrangeDelta250to2000 and timed spectralChanges when aligned. Check spectralTimebase before interpreting times. Relative attenuation is an estimate, not the plugin GR meter.',{
     pre:selector,post:selector,seconds:z.number().min(.5).max(6).optional()
   },guard(a=>windowReport({...a,mode:'compare'})));
 }
 
 const modes=['meter','spectrum','stereo','sibilance','capture'];
 const script=fileURLToPath(new URL('../audio/inspector_dsp.py',import.meta.url));
-function dsp(spec){
+export function dsp(spec){
   return new Promise((resolve,reject)=>{
     const child=spawn(python,['-X','utf8',script],{windowsHide:true,timeout:25000});
     let out='',err='';
@@ -204,8 +204,9 @@ export async function preflight({pre,post,seconds=5},read=inspect) {
       'Check signal and routing. Run inspector_compare to verify alignment. Overlap is an upper bound without positions. Meter activity alone cannot establish GR.'};
 }
 
-export async function windowReport(a,{read=inspect,dir=inspectorDir,pipe=endpoint,compute=dsp}={}){
+export async function windowReport(a,{read=inspect,dir=inspectorDir,pipe=endpoint,compute=dsp,expectedSession}={}){
   const state=await read();
+  if(expectedSession!==undefined && state.session!==expectedSession) throw Error('Inspector session changed');
   if(state.windowVersion!==1) throw Error('Restart Inspector service to enable phase 2');
   const selectors=a.mode==='compare'?[a.pre,a.post]:[a];
   const selected=selectors.map(s=>resolveSource(state.instances,s));
@@ -251,7 +252,7 @@ export async function windowReport(a,{read=inspect,dir=inspectorDir,pipe=endpoin
       throw Error('Use one host and matching 44.1-96 kHz sample rates');
     const ends=sources.map(x=>x.endSample);
     const sizes=sources.map(x=>[x.windowFrames,x.meter.channels]);
-    const result=await compute({path,rate,mode:a.mode,sizes,ends,seconds:a.seconds??5});
+    const result=await compute({path,rate,mode:a.mode,sizes,ends,seconds:a.seconds??5},sources);
     if (a.mode==='compare' && (result.refusal || !Number.isFinite(result.alignmentConfidence) ||
         result.alignmentConfidence<.75)) result.effectiveGR=null;
     return {transport:r.transport,mode:a.mode,rate,ids,ends,...result};

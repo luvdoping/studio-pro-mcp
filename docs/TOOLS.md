@@ -1,6 +1,6 @@
 # Tool directory
 
-0.6.0-rc.1 · 93 MCP tools · [Quick start](../README.md) · [На русском](../README.ru.md)
+0.6.0-rc.1 · 94 MCP tools · [Quick start](../README.md) · [На русском](../README.ru.md)
 
 Generated from the running server with `npm run catalog`. Use the MCP schema for exact input types. Availability also depends on the device, active document and audio setup.
 
@@ -192,7 +192,7 @@ Read-only vocal diagnostics via numpy/scipy DSP (zero DAW edits): pitch (YIN F0,
 
 Two-step single channel edit. Read live_channels first. Send preview=true with selector, field, value. Show the plan, wait for user approval, then send only confirm=true and ticket within 90s in this connection. Linear volume, normalized pan, binary mute and solo.
 
-## Full · adds direct operations (60)
+## Full · adds direct operations (61)
 
 ### `audio_analyze_track`
 
@@ -234,7 +234,7 @@ Set discrete Point via silent Auto-Fill. Preview then confirm with planId.
 
 `pre, post, seconds?`
 
-Compare two recent aligned windows. Returns monitorTrimDb, bandDeltas9 and midrangeDelta250to2000 when aligned. Relative attenuation is an estimate, not the plugin GR meter.
+Compare two recent aligned windows. Returns monitorTrimDb, bandDeltas9, midrangeDelta250to2000 and timed spectralChanges when aligned. Check spectralTimebase before interpreting times. Relative attenuation is an estimate, not the plugin GR meter.
 
 ### `inspector_list`
 
@@ -309,6 +309,12 @@ Bounce all events on one track in the running Studio One: inPlace renders them i
 `channel, slot, bypassed, expected?, confirm?`
 
 Bypass or un-bypass one plug-in slot on a channel in the running Studio One (slot number from live_inserts), or the whole insert rack with slot "all".
+
+### `live_chain_audit`
+
+`channel, slots, tap, start, seconds?, warmup?, preview, planId?, confirm?`
+
+Audible, temporary one-slot bypass tests. Use an explicit downstream Inspector and an isolated test song. Never bypass safety limiters. Preview first. Repeat identical inputs with preview=false, confirm=true and planId within 120s. Keep monitor level low. Rechecks the baseline and returns matched high-mid and treble changes with times in song seconds.
 
 ### `live_changes`
 

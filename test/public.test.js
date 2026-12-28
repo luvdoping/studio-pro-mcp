@@ -29,7 +29,7 @@ for (const mode of ['read','review','full']) test('stdio tool boundaries in '+mo
   assert.equal(guide.enabled,names.length);
   assert.deepEqual(guide.tools.filter(t=>t.enabled).map(t=>t.name),names);
   assert.equal(names.includes('live_eval'),false);
-  for(const name of ['inspector_preflight','live_plugin_knobs_scan','live_plugin_knob','live_plugin_preset','inspector_analyze','inspector_bind','live_route_plan','live_set_channel','live_save','live_command','audio_capture','audio_analyze_track','live_edit_notes'])
+  for(const name of ['live_chain_audit','inspector_preflight','live_plugin_knobs_scan','live_plugin_knob','live_plugin_preset','inspector_analyze','inspector_bind','live_route_plan','live_set_channel','live_save','live_command','audio_capture','audio_analyze_track','live_edit_notes'])
     assert.equal(names.includes(name),mode==='full');
   assert.equal(names.includes('live_mixer_review'),mode!=='read');
   assert.deepEqual(await run('studio_demo'),demo());

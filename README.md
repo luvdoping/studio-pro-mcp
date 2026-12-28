@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/luvdoping/studio-pro-mcp/pull/1"><img alt="v0.6.0-rc.1" src="https://img.shields.io/badge/v0.6.0--rc.1-6840C8?style=for-the-badge"></a>
-  <a href="docs/TOOLS.md"><img alt="93 tools" src="https://img.shields.io/badge/93%20tools-146B81?style=for-the-badge"></a>
+  <a href="docs/TOOLS.md"><img alt="94 tools" src="https://img.shields.io/badge/94%20tools-146B81?style=for-the-badge"></a>
   <a href="ROADMAP.md"><img alt="Active development" src="https://img.shields.io/badge/Active%20development-137559?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/MIT-34384C?style=for-the-badge"></a>
 </p>
@@ -14,7 +14,7 @@
 Studio Pro MCP connects an AI assistant to your DAW through a local Model Context Protocol server. Ask it to trace a vocal through the mixer, flag duplicate routes or compare two WAV exports. It starts in read-only mode.
 
 > [!NOTE]
-> **More updates are coming.** Follow [Releases](https://github.com/luvdoping/studio-pro-mcp/releases) for new versions. This is the 93-tool preview. [Check the test results](docs/VALIDATION.md) before installing.
+> **More updates are coming.** Follow [Releases](https://github.com/luvdoping/studio-pro-mcp/releases) for new versions. This is the 94-tool preview. [Check the test results](docs/VALIDATION.md) before installing.
 
 ## Start with a question
 
@@ -23,6 +23,7 @@ Studio Pro MCP connects an AI assistant to your DAW through a local Model Contex
 | Is the session stopped and are the Inspector streams active? | `live_session_check` for indexed diagnostics, then `inspector_preflight` in full mode for a pair |
 | Can I restore an earlier mix? | `live_mix_snapshot` with restore preview, then a confirmed single-use plan. [Migration and examples](docs/RECIPES.md) |
 | Where does this vocal go twice? | `live_channels`, `live_routing`, `live_mix_audit` |
+| Which insert changes the upper mids? | [One-at-a-time bypass tests](docs/RECIPES.md#chain-audit) with `live_chain_audit` on a disposable copy. Audible playback in full mode. |
 | What changed across a processor? | `inspector_compare` for one Windows signal path or `audio_compare_windows` for two WAVs |
 | Is the beat tuned below A4 = 440 Hz? | `audio_detect_key`, `audio_detect_chords`, `audio_harmonic_audit` for key, BPM, tuning and aligned stems |
 | Are doubles trailing the lead? | `vocal_analyze` on separate exports |
@@ -60,7 +61,7 @@ Set `STUDIO_MCP_MODE` in the MCP client's server environment and restart the ser
 | --- | ---: | --- |
 | `read` (default) | 32 | Explore saved songs, current routing, levels, inserts and sends. Analyze local WAVs without writing plots. |
 | `review` | 33 | Adds `live_mixer_review` for one volume, pan, mute or solo change. Requires a saved document and stopped transport. |
-| `full` | 93 | Also exposes direct operations including transport, recording, saves, automation, edits, commands, snapshots and capture. Some direct operations accept confirmation without a preview. Use on a disposable copy first. |
+| `full` | 94 | Also exposes direct operations including transport, recording, saves, automation, edits, commands, snapshots and capture. Some direct operations accept confirmation without a preview. Use on a disposable copy first. |
 
 `live_eval` is disabled in every mode. Mode selection restricts the server's tools. Other local processes with access to the device mailbox are outside that boundary. Read [privacy and limitations](SECURITY.md) before connecting an assistant.
 

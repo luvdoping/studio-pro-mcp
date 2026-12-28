@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from inspector_dsp import compare, metrics
+from inspector_dsp import compare, metrics, chain_delta
 
 
 class Inspector(unittest.TestCase):
@@ -9,6 +9,32 @@ class Inspector(unittest.TestCase):
         self.n = 2*self.sr
         self.rng = np.random.default_rng(42)
         self.x = self.rng.normal(size=(self.n,2)) * np.repeat([.01,.1],self.sr)[:,None]
+
+    def test_chain_match_static_gain_and_delay(self):
+        r = chain_delta(self.x, np.roll(self.x*.5,2048,axis=0),self.sr,30)
+        self.assertEqual(r['lagFrames'],2048)
+        self.assertAlmostEqual(r['deltaLu'],-6.021,places=3)
+        self.assertTrue(all(not b['rise'] and not b['fall'] for b in r['bands']))
+
+    def test_chain_event_and_reversal(self):
+        t = np.arange(self.n)/self.sr
+        y = self.x.copy()
+        y += (.09*np.sin(2*np.pi*3400*t)*((t>1.3)&(t<1.6)))[:,None]
+        for ends, base, start in [([self.n+25*self.sr]*2, 'song', 25), ([None,None], 'aligned_window', 0)]:
+            pair = compare(self.x, y*.55, self.sr, ends, self.n)
+            self.assertEqual(pair['spectralTimebase'], base)
+            rise = next(b['rise'] for b in pair['spectralChanges'] if b['hz']==[3150,4000])
+            self.assertAlmostEqual(rise['start'], start+1.3, delta=.1)
+        for a,b,key in [(self.x,y*.55,'rise'),(y*.55,self.x,'fall')]:
+            r = chain_delta(a,b,self.sr,25)
+            event = next(b[key] for b in r['bands'] if b['hz']==[3150,4000])
+            self.assertLess(abs(event['start']-26.3),.1)
+            self.assertLess(abs(event['end']-26.6),.1)
+            self.assertGreater(abs(event['sustainedDb']),5)
+
+    def test_chain_refuse_unusable(self):
+        for y in (self.x*0, -self.x, self.rng.normal(size=self.x.shape)):
+            self.assertIn('refusal',chain_delta(self.x,y,self.sr,0))
 
     def test_positions(self):
         r=compare(self.x[:-2048],self.x*.5,self.sr,[self.n-2048,self.n],self.n)

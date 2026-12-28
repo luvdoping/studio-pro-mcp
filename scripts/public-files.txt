@@ -67,6 +67,7 @@ src/audio.js
 src/automation.js
 src/bounce.js
 src/bridge.js
+src/chain.js
 src/changes.js
 src/channels.js
 src/cli.js
@@ -127,6 +128,7 @@ test/audio.test.js
 test/automation.test.js
 test/bounce.test.js
 test/bridge.test.js
+test/chain.test.js
 test/changes.test.js
 test/component.test.js
 test/core.test.js

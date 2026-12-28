@@ -109,7 +109,8 @@ import {workflows,windows} from './workflow-api.js';
 import {describeChannels,resolveChannel} from './channels.js';
 
 import {auditRack} from './mix-review.js';
-import {inspectorTools} from './inspector.js';
+import {inspectorTools,points} from './inspector.js';
+import {chainAudit} from './chain.js';
 import {vocalAnalyze, VOCAL_CHECKS} from './vocal.js';
 const reads = new Set(('vocal_analyze audio_detect_key audio_detect_chords audio_detect_notes audio_harmonic_audit inspector_preflight inspector_status inspector_list inspector_analyze inspector_compare audio_mixdown_versions live_routing live_search_effects live_check_slot audio_mixdown live_status live_channels live_song live_tracks live_notes live_markers live_meters live_inserts live_plugins live_sends live_plugin_params live_plugin_knobs_scan live_list_commands live_macros live_changes audio_capabilities').split(' '));
 const indexed = new Set(('live_plugin_preset inspector_bind live_check_slot live_set_channel live_set_automation live_inserts live_sends live_set_send live_bypass_insert live_plugin_params live_plugin_knobs_scan live_plugin_knob live_plugin_automation live_set_plugin_param live_plugin_snapshot live_write_automation').split(' '));
@@ -128,7 +129,7 @@ function needsConfirm(name,a) {
     case 'live_plugin_preset': return a.action==='save' || a.preview===false;
     case 'live_command': case 'live_run_macro': return !a.check_only;
     case 'live_route_plan': case 'live_gain_plan':
-    case 'inspector_bind': case 'live_append_chain': case 'live_plugin_knob': case 'live_plugin_automation': return a.preview === false;
+    case 'live_chain_audit': case 'inspector_bind': case 'live_append_chain': case 'live_plugin_knob': case 'live_plugin_automation': return a.preview === false;
     case 'live_transport': return a.action !== 'stop';
     case 'live_events': case 'live_takes': return !!a.action && a.action !== 'list';
     case 'live_mix_snapshot': return a.action==='save' || (a.action==='restore' && a.preview!==true);
@@ -190,7 +191,7 @@ function register(name,description,schema,handler) {
         (args.preview!==false || !args.planId)) return fail('Restore needs preview=true first, then preview=false, planId and confirm=true');
     if (needsConfirm(name,args) && args.confirm !== true) return fail('Requires confirm=true: '+name);
     const {confirm,...a} = args;
-    if (['live_mix_snapshot','live_plugin_preset','inspector_bind','live_route_plan','live_gain_plan','live_plugin_knob','live_plugin_automation'].includes(name)) a.confirm=confirm;
+    if (['live_chain_audit','live_mix_snapshot','live_plugin_preset','inspector_bind','live_route_plan','live_gain_plan','live_plugin_knob','live_plugin_automation'].includes(name)) a.confirm=confirm;
     if (a.from_seconds !== undefined && a.from_bars !== undefined) return fail('Specify one start position');
     if (a.position_seconds !== undefined && a.position_bars !== undefined) return fail('Specify one position');
     if (name === 'live_set_loop' && typeof a.start === 'number' && typeof a.end === 'number' && a.end <= a.start)
@@ -201,7 +202,7 @@ function register(name,description,schema,handler) {
     if (offlineVocal || harmonicTools.includes(name) || (name.startsWith('inspector_') && name !== 'inspector_bind') || name.startsWith('song_') || name === 'audio_mixdown' || name === 'audio_latest_mixdown' || name === 'audio_export_mixdown' || name === 'audio_mixdown_versions' || name === 'audio_capabilities' || name === 'audio_analyze') return handler(a);
     try {
       return await withMailbox(async () => {
-        if (schema.channel && a.channel !== undefined) {
+        if (name!=='live_chain_audit' && schema.channel && a.channel !== undefined) {
           const {hit,duplicate} = resolveChannel(await call('channels'),a.channel);
           a.channel = indexed.has(name) && (duplicate || typeof a.channel === 'object') ? hit.selector : hit.label;
         }
@@ -214,7 +215,7 @@ function register(name,description,schema,handler) {
       });
     } catch (e) { return fail(e.message); }
   };
-  const usesFocus = ['live_plugin_preset','live_plugin_knobs_scan','live_plugin_knob',
+  const usesFocus = ['live_chain_audit','live_plugin_preset','live_plugin_knobs_scan','live_plugin_knob',
     'live_plugin_automation','live_inserts','inspector_bind'].includes(name);
   tool(name,description,schema,usesFocus ? serializeFocus(dispatch) : dispatch);
 }
@@ -1252,5 +1253,20 @@ register('audio_mixdown_versions','List saved mixdown versions in Mixdown/versio
 
 workflows(server,register,guard,selector,mode);
 inspectorTools(register,guard,z,call);
+register('live_chain_audit','Audible, temporary one-slot bypass tests. Use an explicit downstream Inspector and an isolated test song. Never bypass safety limiters. Preview first. Repeat identical inputs with preview=false, confirm=true and planId within 120s. Keep monitor level low. Rechecks the baseline and returns matched high-mid and treble changes with times in song seconds.',{
+  channel:z.object({label:z.string().min(1),index:z.number().int().nonnegative(),
+    kind:z.enum(['track','bus','fx','main','unknown'])}).strict(),
+  slots:z.array(z.number().int().min(0).max(15)).min(1).max(4),
+  tap:z.object({id:z.string().min(1).optional(),point:z.enum(points).optional()}).strict()
+    .refine(s=>!!(s.id||s.point),'Provide id or point'),
+  start:z.number().nonnegative().max(86400),seconds:z.number().min(1).max(4).default(2),
+  warmup:z.number().min(.25).max(2).default(.6),
+  preview:z.boolean(),planId:z.string().uuid().optional()
+},async a=>{
+  try {
+    const result=await chainAudit(call,a);
+    return result.complete===false ? {...json(result),isError:true} : json(result);
+  } catch(e) { return fail(e.message); }
+});
 if (process.platform === 'darwin' || process.env.STUDIO_ONE_MCP_MIDI_PORT) openEarly();
 await server.connect(new StdioServerTransport());
