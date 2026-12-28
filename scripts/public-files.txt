@@ -99,6 +99,7 @@ src/review.js
 src/serum-win.js
 src/serum.js
 src/server.js
+src/session-check.js
 src/settle.js
 src/setup/checks.js
 src/setup/device.js

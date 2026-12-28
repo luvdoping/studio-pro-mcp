@@ -28,6 +28,7 @@ function mixer(){
     if(op==='tracks') return [{name:'Lead',channel:'Lead'}];
     if(op==='song') return {transport:{playing:false,recording:false},selectedTracks:[]};
     if(op==='trackTask'&&a.ops[0].op==='events') return {results:[{events:[{...clip}]}]};
+    if(op==='trackTask' && a.ops[0].op==='routeCheck') return {results:[{available:a.ops[0].targets}]};
     writes.push(op);
     if(op==='setChannel') rows[a.channel.index].volume=a.value;
     else if(op==='trackTask'){
@@ -148,7 +149,7 @@ test('optional peak pass restores playhead on success and meter failure',async()
     const mock=mixer();
     let position=9,playing=false,plays=0;
     const call=async(op,a)=>{
-      if(op==='song') return {transport:{playing,position:{seconds:position+(playing?1:0)}}};
+      if(op==='song') return {transport:{playing,recording:false,position:{seconds:position+(playing?1:0)}}};
       if(op==='setTransport'){ position=a.positionSeconds;return; }
       if(op==='transport'){ playing=a.action==='play';if(playing)plays++;return; }
       if(op==='meters'&&playing&&fail) throw Error('meter failed');
@@ -294,4 +295,26 @@ sf.write(sys.argv[2],x,48000,subtype='FLOAT')`,oldWav,newWav]);
   assert.equal(r.reference,oldWav);
   assert.equal(r.referenceSource,'previous_mixdown');
   assert.ok(Math.abs(r.analysis.matchedSections[0].referenceGainDb-3)<0.05);
+});
+
+test('a surface-only main output blocks rerouting before changes, including bus creation',async()=>{
+  for (const routes of [[{from:'FX',to:'Vox'}],[]]) {
+    const {call,rows,writes}=mixer();
+    const limited=async(op,a)=>op==='trackTask'&&a.ops[0].op==='routeCheck'?
+      {results:[{available:['Vox']}]}:call(op,a);
+    const a={preview:true,routes,...(routes.length?{}:{createBuses:[{name:'New',track:'Lead'}]})};
+    const p=await routePlan(limited,a);
+    await assert.rejects(routePlan(limited,apply(a,p)),/return route/);
+    assert.deepEqual(writes,[]);
+    assert.equal(rows[0].output,'Main');
+  }
+});
+
+test('gain plans refuse unknown recording state before writing',async()=>{
+  const mock=mixer();
+  const call=async(op,a)=>op==='song'?{transport:{playing:false}}:mock.call(op,a);
+  const a={preview:true,metric:'peak',targetDb:-15,maxStepDb:2,items:[{channel:'Lead',stage:'fader'}]};
+  const p=await gainPlan(call,a);
+  await assert.rejects(gainPlan(call,apply(a,p)),/Stop transport/);
+  assert.deepEqual(mock.writes,[]);
 });

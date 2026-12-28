@@ -27,6 +27,24 @@ class Inspector(unittest.TestCase):
         self.assertEqual(r['residualLagFrames'],2048)
         self.assertAlmostEqual(r['effectiveGR']['loudAttenuationDb'],6.02,places=2)
 
+    def test_spatial_grid(self):
+        m, s = self.x.T
+        def lr(scale):
+            return np.column_stack((m+s*scale, m-s*scale))
+        result = compare(lr(.2), lr(.4)*.5, self.sr, [None,None], self.n)
+        self.assertEqual(len(result['bandDeltas9']), 9)
+        self.assertAlmostEqual(result['midrangeDelta250to2000']['sideToMidDb'], 6.02, delta=.02)
+        trims = result['monitorTrimDb']
+        self.assertLessEqual(max(trims.values()), 0)
+        self.assertAlmostEqual(trims['pre']-trims['post'], result['postMinusPreLu'])
+        for key in trims:
+            self.assertLessEqual(result[key]['truePeakDbtp']+trims[key], -1+1e-6)
+        for channels, pure in [(m[:,None], 'mid'), (np.column_stack((m,-m)), 'side')]:
+            focus = metrics(channels, self.sr, 'stereo')['midrange250to2000']
+            self.assertEqual(focus['pure'], pure)
+            self.assertIsNone(focus['sideToMidDb'])
+        self.assertIsNone(metrics(np.zeros_like(self.x),self.sr,'spectrum')['midrange250to2000'])
+
     def test_unreliable(self):
         for y in [self.x*0,self.rng.normal(size=self.x.shape),np.vstack([self.x[:self.sr],-self.x[self.sr:]])]:
             r=compare(self.x,y,self.sr,[None,None],self.n)

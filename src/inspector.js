@@ -116,11 +116,15 @@ export function inspectorTools(register,guard,z,call){
   register('inspector_bind','Set discrete Point via silent Auto-Fill. Preview then confirm with planId.',{
     channel:z.string(),slot:z.number().int().min(0).max(15),point:z.enum(points),preview:z.boolean(),planId:z.string().optional()
   },guard(a=>bind(call,a)));
-  register('inspector_analyze','Analyze recent contiguous audio. Capture saves a float WAV and requires confirm=true. Seconds is the maximum window.',{
+  register('inspector_analyze','Analyze recent contiguous audio. Capture saves a float WAV and requires confirm=true. Seconds is the maximum window. Spectrum and stereo include bands9, truePeakDbtp and midrange250to2000.',{
     id:z.string().min(1).optional(),point:z.enum(points).optional(),mode:z.enum(modes).optional(),seconds:z.number().min(.5).max(6).optional()
   },guard(a=>!a.mode||a.mode==='meter'?meter(a):windowReport(a)));
-  const selector=z.object({id:z.string().min(1).optional(),point:z.enum(points).optional()});
-  register('inspector_compare','Compare two recent aligned windows. Relative attenuation is an estimate, not the plugin GR meter.',{
+  const selector=z.object({id:z.string().min(1).optional(),point:z.enum(points).optional()})
+    .strict().refine(s=>!!(s.id||s.point),'Provide id or point');
+  register('inspector_preflight','Check one PRE/POST pair before capture. Reports metadata and recent meter activity only. No transport change, audio file or GR estimate.',{
+    pre:selector,post:selector,seconds:z.number().min(.5).max(6).optional()
+  },guard(a=>preflight(a)));
+  register('inspector_compare','Compare two recent aligned windows. Returns monitorTrimDb, bandDeltas9 and midrangeDelta250to2000 when aligned. Relative attenuation is an estimate, not the plugin GR meter.',{
     pre:selector,post:selector,seconds:z.number().min(.5).max(6).optional()
   },guard(a=>windowReport({...a,mode:'compare'})));
 }
@@ -146,7 +150,7 @@ function resolveSource(instances,{id,point}){
   const found=instances.filter(x=>(!id||x.id===id)&&(!point||x.point===point));
   if(!(id||point)||found.length!==1) throw Error('Select one Inspector by id or unique point');
   const x=found[0];
-  if(!x.fresh||!x.meter||!x.windowFrames) throw Error('No fresh audio window. Start playback.');
+  if(x.fresh!==true||x.active===false||!x.meter||!x.windowFrames) throw Error('No fresh audio window. Start playback.');
   const {sampleRate,channels,invalidSamples} = x.meter;
   if (!Number.isInteger(sampleRate) || sampleRate<44100 || sampleRate>96000 ||
       ![1,2].includes(channels) || invalidSamples!==0 ||
@@ -156,6 +160,50 @@ function resolveSource(instances,{id,point}){
   return x;
 }
 
+export async function preflight({pre,post,seconds=5},read=inspect) {
+  const state=await read();
+  const issues=[],warnings=[];
+  if (state.windowVersion!==1) issues.push('update_analyzer');
+  const pair=[pre,post].map(({id,point},i)=>{
+    const role=i===0?'pre':'post';
+    const hits=state.instances.filter(x=>(!id||x.id===id)&&(!point||x.point===point));
+    const reject=why=>{issues.push(role+'_'+why);return null;};
+    if (!id&&!point) return reject('missing_selector');
+    if (!hits.length) return reject('missing');
+    if (hits.length>1) return reject('ambiguous');
+    const x=hits[0];
+    if (x.fresh!==true || x.active===false) return reject('stale');
+    if (!x.id || !Number.isSafeInteger(x.pid) || x.pid<=0) return reject('invalid_identity');
+    try { resolveSource(state.instances,{id,point}); } catch { return reject('invalid_window'); }
+    const {sampleRate,channels,momentaryLufs}=x.meter;
+    if (momentaryLufs==null || momentaryLufs<=-70) warnings.push(role+'_quiet_or_gated');
+    if (x.droppedFrames>0 || x.discontinuities>0) warnings.push(role+'_prior_gaps');
+    return {id:x.id,pid:x.pid,point:x.point,sampleRate,channels,frames:x.windowFrames,end:x.endSample,
+      momentaryLufs:momentaryLufs??null,droppedFrames:x.droppedFrames,discontinuities:x.discontinuities};
+  });
+  const [a,b]=pair;
+  let overlapSeconds=null;
+  if (a&&b) {
+    if (a.id===b.id) issues.push('same_instance');
+    if (a.pid!==b.pid) issues.push('different_hosts');
+    if (a.channels!==b.channels) issues.push('channel_mismatch');
+    if (a.sampleRate!==b.sampleRate) issues.push('rate_mismatch');
+    if (!issues.length) {
+      const positioned=a.end!==null && b.end!==null;
+      if (!positioned) warnings.push('position_unknown');
+      const frames=positioned ? Math.min(a.end,b.end)-Math.max(a.end-a.frames,b.end-b.frames)
+        : Math.min(a.frames,b.frames);
+      overlapSeconds=Math.max(0,frames)/a.sampleRate;
+      if (overlapSeconds<.5) issues.push('insufficient_overlap');
+      else if (overlapSeconds<seconds) warnings.push('short_window');
+    }
+  }
+  return {transport:state.transport,pre:a,post:b,overlapSeconds,issues,warnings,
+    canAttemptComparison:issues.length===0,
+    next:issues.length?'Resolve issues and repeat preflight.':
+      'Check signal and routing. Run inspector_compare to verify alignment. Overlap is an upper bound without positions. Meter activity alone cannot establish GR.'};
+}
+
 export async function windowReport(a,{read=inspect,dir=inspectorDir,pipe=endpoint,compute=dsp}={}){
   const state=await read();
   if(state.windowVersion!==1) throw Error('Restart Inspector service to enable phase 2');
@@ -163,6 +211,12 @@ export async function windowReport(a,{read=inspect,dir=inspectorDir,pipe=endpoin
   const selected=selectors.map(s=>resolveSource(state.instances,s));
   const ids=selected.map(x=>x.id);
   if(ids[0]===ids[1]) throw Error('PRE and POST must be distinct');
+  if (selected.length===2) {
+    const [a,b]=selected;
+    if (a.pid!==b.pid || !Number.isSafeInteger(a.pid) || a.pid<=0 ||
+        a.meter.channels!==b.meter.channels || a.meter.sampleRate!==b.meter.sampleRate)
+      throw Error('PRE and POST require one host and matching sample rates and channel counts');
+  }
   const args={a:ids[0],b:ids[1]};
   let r;
   if(state.transport==='pipe'){
@@ -186,6 +240,8 @@ export async function windowReport(a,{read=inspect,dir=inspectorDir,pipe=endpoin
       const x=resolveSource(r.instances,s);
       const before=selected[i];
       if(x.id!==ids[i] || x.pid!==before.pid || x.point!==before.point) throw Error('Point changed');
+      if(x.meter.sampleRate!==before.meter.sampleRate || x.meter.channels!==before.meter.channels)
+        throw Error('Audio format changed during capture');
       if(x.droppedFrames!==before.droppedFrames || x.discontinuities!==before.discontinuities)
         throw Error('Audio gap during capture. Wait for a contiguous window.');
       return x;

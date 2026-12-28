@@ -186,3 +186,27 @@ test('invalid samples, oversized windows and duplicate points stop before pipe I
   const read=async()=>({windowVersion:1,instances:[valid]});
   await assert.rejects(windowReport({mode:'compare',pre:{id:'a'},post:{point:'MASTER'}},{read}),/distinct/);
 });
+
+import {preflight} from '../src/inspector.js';
+test('pair checks refuse incompatible samples before window exchange',async()=>{
+  const a={id:'a',pid:42,fresh:true,point:'Auto',endSample:96000,windowFrames:48000,
+    meter:{sampleRate:48000,channels:2,invalidSamples:0,momentaryLufs:-20}};
+  const check=(patch={},pre={id:'a'})=>preflight({pre,post:{id:'b'},seconds:1},
+    async()=>({windowVersion:1,instances:[a,{...a,id:'b',...patch}]}));
+  for (const [patch,issue] of [[{fresh:false},'post_stale'],[{pid:43},'different_hosts'],
+    [{endSample:49000},'insufficient_overlap'],[{meter:{...a.meter,sampleRate:44100}},'rate_mismatch'],
+    [{meter:{...a.meter,invalidSamples:1}},'post_invalid_window'],
+    [{meter:{...a.meter,channels:1}},'channel_mismatch']]) {
+    const r=await check(patch);
+    assert.deepEqual(r.issues,[issue]);
+    assert.equal(r.canAttemptComparison,false);
+    assert.ok(!('effectiveGR' in r));
+  }
+  assert.deepEqual((await check({},{point:'Auto'})).issues,['pre_ambiguous']);
+  assert.deepEqual((await check({},{id:'b'})).issues,['same_instance']);
+  assert.deepEqual((await check({},{id:'z'})).issues,['pre_missing']);
+  assert.equal((await check()).overlapSeconds,1);
+  const unknown=await check({endSample:null,droppedFrames:30,meter:{...a.meter,momentaryLufs:null}});
+  assert.equal(unknown.canAttemptComparison,true);
+  assert.deepEqual(unknown.warnings,['post_quiet_or_gated','post_prior_gaps','position_unknown']);
+});

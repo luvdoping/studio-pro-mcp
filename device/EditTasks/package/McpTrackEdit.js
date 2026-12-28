@@ -129,6 +129,21 @@ function mteApply(context, ops) {
 			var tracks = mteTracks(context);
 			r.trackCount = tracks.length;
 			r.track = tracks.length ? mteShape(tracks[0], ["name", "isFolder", "parentFolderID", "channel"]) : null;
+		} else if (op.op === "routeCheck") {
+			// Surface output names can differ from the Edit Task list.
+			// Report only the requested labels. Never attempt a connection here.
+			var routes = mteChannels(consoleObj);
+			r.available = [];
+			if (!Array.isArray(op.targets) || op.targets.length > 256) r.error = "invalid targets";
+			else for (var ti = 0; ti < op.targets.length; ti++) {
+				var matches = 0, canReceive = false;
+				for (var ri = 0; ri < routes.length; ri++) {
+					if (routes[ri].label !== op.targets[ti]) continue;
+					matches++;
+					canReceive = !!routes[ri].channel.input;
+				}
+				if (matches === 1 && canReceive) r.available.push(op.targets[ti]);
+			}
 		} else if (op.op === "route") {
 			// { channel, to }: send a channel's output to another channel's input (a bus, the main out).
 			var all = mteChannels(consoleObj);

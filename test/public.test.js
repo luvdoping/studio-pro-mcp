@@ -29,11 +29,11 @@ for (const mode of ['read','review','full']) test('stdio tool boundaries in '+mo
   assert.equal(guide.enabled,names.length);
   assert.deepEqual(guide.tools.filter(t=>t.enabled).map(t=>t.name),names);
   assert.equal(names.includes('live_eval'),false);
-  for(const name of ['live_plugin_knobs_scan','live_plugin_knob','live_plugin_preset','inspector_analyze','inspector_bind','live_route_plan','live_set_channel','live_save','live_command','audio_capture','audio_analyze_track','live_edit_notes'])
+  for(const name of ['inspector_preflight','live_plugin_knobs_scan','live_plugin_knob','live_plugin_preset','inspector_analyze','inspector_bind','live_route_plan','live_set_channel','live_save','live_command','audio_capture','audio_analyze_track','live_edit_notes'])
     assert.equal(names.includes(name),mode==='full');
   assert.equal(names.includes('live_mixer_review'),mode!=='read');
   assert.deepEqual(await run('studio_demo'),demo());
-  for (const n of ['audio_harmonic_audit','live_routing','audio_mixdown_versions','vocal_analyze']) assert.ok(names.includes(n));
+  for (const n of ['live_session_check','audio_harmonic_audit','live_routing','audio_mixdown_versions','vocal_analyze']) assert.ok(names.includes(n));
   if (mode!=='full') {
     const scan=await client.callTool({name:'live_inserts',arguments:{settings:true,channel:'Stem'}});
     assert.equal(scan.isError,true);
@@ -159,4 +159,31 @@ test('metering keeps duplicate names separate and does not invent a reading for 
   const result=await collectMeters(async()=>rows,200,()=>t,async ms=>{t+=ms;rows[1].right=0;});
   assert.deepEqual(result.channels.map(c=>c.peakDb),[-2,0,null]);
   assert.deepEqual(result.nearFullScaleIndexes,[3]);
+});
+
+import {sessionCheck} from '../src/session-check.js';
+test('session report contains indexes only, separates activity from routing, never writes',async()=>{
+  const status=()=>({loaded:true,protocol:2,heartbeat:100,session:'private',document:'private'});
+  const readHeartbeat=()=>({instances:[{fresh:false},{fresh:true}]});
+  const opts={now:()=>101,readHeartbeat};
+  const data={
+    song:{title:'private',fileUrl:'private',transport:{playing:false,recording:false}},
+    channels:[{index:0,label:'private1',output:'private2',monitor:1,recordArmed:1},
+      {index:1,label:'private2',automation:'write',solo:1},{index:2,label:'private3'}],
+    sends:[{channel:'private1',sends:[{index:1,to:'private3',level:1,muted:true}]}],
+    inserts:['private2','private3'].map(channel=>({channel,inserts:[{slot:1,name:'MCP Audio Inspector'}]}))
+  };
+  const read=async op=>{assert.ok(Object.hasOwn(data,op));return data[op];};
+  const r=await sessionCheck(read,status,opts);
+  assert.doesNotMatch(JSON.stringify(r),/private/);
+  assert.deepEqual(r.inspector.slots.map(x=>x.visibleIncomingRoute),[true,false]);
+  assert.deepEqual(r.mixer.armed,[0]);
+  assert.deepEqual(r.mixer.writing,[1]);
+  assert.deepEqual(r.mixer.solo,[1]);
+  assert.deepEqual(r.issues,['guarded_edits_unavailable','no_visible_incoming_route','stale_stream']);
+  data.sends[0].sends[0].muted=false;
+  assert.ok((await sessionCheck(read,status,opts)).inspector.slots[1].visibleIncomingRoute);
+  let i=0;
+  await assert.rejects(sessionCheck(read,()=>({...status(),document:String(++i)}),opts),/changed/);
+  assert.equal((await sessionCheck(read,()=>({loaded:false}))).connected,false);
 });

@@ -1,10 +1,10 @@
 # Tool directory
 
-0.6.0-rc.1 · 91 MCP tools · [Quick start](../README.md) · [На русском](../README.ru.md)
+0.6.0-rc.1 · 93 MCP tools · [Quick start](../README.md) · [На русском](../README.ru.md)
 
 Generated from the running server with `npm run catalog`. Use the MCP schema for exact input types. Availability also depends on the device, active document and audio setup.
 
-## Read · default (31)
+## Read · default (32)
 
 ### `audio_analyze`
 
@@ -32,7 +32,7 @@ Estimate major/minor triads with timestamps for a WAV.
 
 `file, role?, name?, start?, duration?`
 
-Estimate global and section keys, A4 Hz, cents, BPM and Auto-Tune for a file.
+Estimate global and section keys, A4 Hz, cents, BPM candidates and Auto-Tune for a file. Role drums is rhythm only.
 
 ### `audio_detect_notes`
 
@@ -44,7 +44,7 @@ Estimate low notes in mix/bass or dominant pitches in isolated vocal/harmony. Se
 
 `sources, start?, duration?, midi?, overrideKey?`
 
-Compare aligned stems/mix, estimate key, tuning, Auto-Tune, BPM and outside notes. Reference priority instrumental > harmony+bass > mix > vocal. No DAW edits.
+Compare aligned stems/mix, estimate key, tuning, Auto-Tune, BPM and outside notes. Use drums for tempo only. Check tempoConsensus alternatives, tuningBoundaryAmbiguous and confidence. Key priority instrumental > harmony+bass > mix > bass > vocal. No DAW edits.
 
 ### `audio_mixdown`
 
@@ -126,6 +126,10 @@ Windows scan cache intersected with currently available effects.
 
 Sends on each mixer channel of the running Studio One (or one channel): destination, level (0..1, Studio One normalised) and mute.
 
+### `live_session_check`
+
+Check transport, bridge capabilities, armed tracks, automation, Inspector slots and resident heartbeat without audio or project names. Indexes only. No edits.
+
 ### `live_song`
 
 The song open in Studio One right now: title, transport (playing, recording, loop, position, tempo, loop range, precount, preroll), track count and selected tracks. Unlike song_read this includes unsaved changes.
@@ -188,7 +192,7 @@ Read-only vocal diagnostics via numpy/scipy DSP (zero DAW edits): pitch (YIN F0,
 
 Two-step single channel edit. Read live_channels first. Send preview=true with selector, field, value. Show the plan, wait for user approval, then send only confirm=true and ticket within 90s in this connection. Linear volume, normalized pan, binary mute and solo.
 
-## Full · adds direct operations (59)
+## Full · adds direct operations (60)
 
 ### `audio_analyze_track`
 
@@ -218,7 +222,7 @@ Find the newest finished, unlocked WAV in the open song's Mixdown folder and ana
 
 `id?, point?, mode?, seconds?, confirm?`
 
-Analyze recent contiguous audio. Capture saves a float WAV and requires confirm=true. Seconds is the maximum window.
+Analyze recent contiguous audio. Capture saves a float WAV and requires confirm=true. Seconds is the maximum window. Spectrum and stereo include bands9, truePeakDbtp and midrange250to2000.
 
 ### `inspector_bind`
 
@@ -230,11 +234,17 @@ Set discrete Point via silent Auto-Fill. Preview then confirm with planId.
 
 `pre, post, seconds?`
 
-Compare two recent aligned windows. Relative attenuation is an estimate, not the plugin GR meter.
+Compare two recent aligned windows. Returns monitorTrimDb, bandDeltas9 and midrangeDelta250to2000 when aligned. Relative attenuation is an estimate, not the plugin GR meter.
 
 ### `inspector_list`
 
 Discover live VST3 instances. IDs distinguish duplicate labels.
+
+### `inspector_preflight`
+
+`pre, post, seconds?`
+
+Check one PRE/POST pair before capture. Reports metadata and recent meter activity only. No transport change, audio file or GR estimate.
 
 ### `inspector_status`
 
@@ -354,9 +364,9 @@ Markers of the song open in Studio One right now: number, position (seconds and 
 
 ### `live_mix_snapshot`
 
-`action, name?, confirm?`
+`action, name?, preview?, planId?, confirm?`
 
-Save the whole mix of the running song under a name (every channel's volume, pan, mute, solo, input monitoring, and each send's level and mute), compare it with the current mix using diff (no writes), restore it later, or list snapshots. Requires a saved document. Restore sets only what differs. Record-arm and automation mode are not included. Mixer changes are not reverted by one live_undo; restore a snapshot instead.
+List, save or diff mix snapshots. Restore requires stopped transport and protocol 2. First use restore with name and preview=true. Show diff, skipped channels, solo and monitor risks. After approval repeat with preview=false, confirm=true and planId within 120s. Check complete and skipped. No automatic rollback. No plug-in, routing, arm or automation restore.
 
 ### `live_panner`
 
@@ -422,7 +432,7 @@ Rename a marker in the running Studio One, by number (as live_markers numbers th
 
 `preview, planId?, confirm?, routes, createBuses?`
 
-Preview first. Reuse identical inputs and planId within 120s with preview=false and confirm=true. createBuses uses a direct-to-main seed track and reroutes it. Existing buses are reused.
+Preview first. Reuse identical inputs and planId within 120s with preview=false and confirm=true. createBuses uses a direct-to-main seed track and reroutes it. Existing buses are reused. Apply requires matching MCP Track Edit with routeCheck to verify original and requested destinations.
 
 ### `live_run_macro`
 
@@ -512,7 +522,7 @@ Time signatures in the running Studio One. at: the signature in effect at positi
 
 `track, kind?, action, name?, color?, to?, folder?, create?, numbered?, before?, after?, confirm?`
 
-Edit a track by exact name in the running Studio One: rename (and its mixer channel), color ("#rrggbb"), remove, move (reorder: put it just before or after another track; both at the top level, not inside a folder), route (send its channel's output to a bus or output, by channel name), folder (move it into a folder track, creating it with create: true; the folder is expanded so the track stays visible to these tools), or renameEvents (name every event on it, numbered in time order if asked). Rename and colour are not on the undo stack; route is set back by routing to the "before" channel the result gives; remove, move, folder and renameEvents undo with live_undo. The track selection is kept. Move, route, folder and renameEvents run through the MCP Track Edit task installed with the device.
+Edit a track by exact name in the running Studio One: rename (and its mixer channel), color ("#rrggbb"), remove, move (reorder: put it just before or after another track; both at the top level, not inside a folder), route (send its channel's output to a bus or output, by channel name), folder (move it into a folder track, creating it with create: true; the folder is expanded so the track stays visible to these tools), or renameEvents (name every event on it, numbered in time order if asked). Rename and colour are not on the undo stack; route checks original and requested outputs via updated MCP Track Edit before changing a stopped session; remove, move, folder and renameEvents undo with live_undo. The track selection is kept. Move, route, folder and renameEvents run through the MCP Track Edit task installed with the device.
 
 ### `live_track_state`
 

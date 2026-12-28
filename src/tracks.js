@@ -62,6 +62,20 @@ export async function trackTask(call, op) {
   return r;
 }
 
+// A visible output can be absent from the host Edit Task channel list.
+// Probe the reverse path as well, before making even the first change.
+export async function checkRouteTargets(call,labels) {
+  const targets=[...new Set(labels)];
+  if (!targets.length) return;
+  if (targets.some(t=>typeof t!=='string'||!t.trim())) throw Error('Cannot verify original output');
+  let result;
+  try { result=await trackTask(call,{op:'routeCheck',targets}); }
+  catch { throw Error('Cannot verify return route. Check the connection and update MCP Track Edit before routing.'); }
+  if (!Array.isArray(result.available)) throw Error('Update MCP Track Edit for routeCheck before routing.');
+  const missing=targets.filter(t=>!result.available.includes(t));
+  if (missing.length) throw Error('Cannot verify return route or destination in MCP Track Edit: '+JSON.stringify(missing));
+}
+
 export async function trackEdit(call, { track, kind, action, name, color, to, folder, create, numbered, before, after }) {
   const t = await findTrack(call, track, kind);
   switch (action) {
@@ -74,8 +88,16 @@ export async function trackEdit(call, { track, kind, action, name, color, to, fo
       if (!to) throw new Error('route needs to (a bus or output channel name)');
       if (!t.channel) throw new Error(`${track} has no mixer channel to route`);
       const before = (await call('channels')).find((c) => c.label === t.channel)?.output ?? null;
+      if (before===to) return {track,channel:t.channel,before,after:before};
+      await checkRouteTargets(call,[before,to]);
+      const song=await call('song');
+      if (song.transport?.playing!==false || song.transport.recording!==false)
+        throw Error('Stop transport before routing');
+      const source=(await call('channels')).filter(c=>c.label===t.channel);
+      if (source.length!==1 || source[0].output!==before) throw Error('Source changed before routing');
       await trackTask(call, { op: 'route', channel: t.channel, to });
       const after = (await call('channels')).find((c) => c.label === t.channel)?.output ?? null;
+      if (after!==to) throw Error('Route read-back failed. Inspect current outputs before retrying.');
       return { track, channel: t.channel, before, after, note: 'Route back to the "before" channel to undo.' };
     }
     case 'folder': {

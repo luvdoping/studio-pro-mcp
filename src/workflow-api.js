@@ -14,7 +14,7 @@ export function workflows(server,register,guard,selector,mode){
   const phase={preview:z.boolean(),planId:z.string().optional(),confirm:z.boolean().optional()};
   register('live_routing','Read visible channels, outputs, sends, duplicate names, unresolved links and cycles.',{},
     guard(()=>routing(call)));
-  register('live_route_plan','Preview first. Reuse identical inputs and planId within 120s with preview=false and confirm=true. createBuses uses a direct-to-main seed track and reroutes it. Existing buses are reused.',{
+  register('live_route_plan','Preview first. Reuse identical inputs and planId within 120s with preview=false and confirm=true. createBuses uses a direct-to-main seed track and reroutes it. Existing buses are reused. Apply requires matching MCP Track Edit with routeCheck to verify original and requested destinations.',{
     ...phase,routes:z.array(z.object({from:channel,to:channel}).strict()).max(64),
     createBuses:z.array(z.object({name,track:name}).strict()).max(16).optional()
   },guard(a=>routePlan(call,a)));

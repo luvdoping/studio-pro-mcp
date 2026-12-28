@@ -57,12 +57,28 @@ A changed project, session, automation mode, selector or prior value invalidates
 
 ## 4. Compare a previous mixer snapshot
 
-Full mode only. Call `live_mix_snapshot` with `{"action":"save","name":"Mix A","confirm":true}` before a change, then `{"action":"diff","name":"Mix A"}` to inspect it. Save writes a local JSON file. Diff reads it. Restore is a direct, multi-step operation with no transaction or automatic rollback. Compare and review every difference before using it. It can change input monitoring and solo. Plug-in states, routing, events and automation are outside mix snapshots. Back up the song separately.
+Full mode only. Call `live_mix_snapshot` with `{"action":"save","name":"Mix A","confirm":true}` before a change, then `{"action":"diff","name":"Mix A"}` to inspect it. Save writes a local JSON file. Diff reads it. To restore, stop playback and recording. Request `{"action":"restore","name":"Mix A","preview":true}`. Review the changes, risk flags and skipped rows. Only after approval repeat with `{"action":"restore","name":"Mix A","preview":false,"confirm":true,"planId":"<returned UUID>"}` in the same connection within 120 seconds. Older confirm-only restores are refused. This is a sequence of edits with no automatic rollback. It can change input monitoring and solo. Plug-in states, routing, events and automation are outside mix snapshots. Back up the song separately.
+
+Check `complete` and `skipped` separately. On partial failure, inspect `changes`, `uncertain` and `notStarted`, then repeat diff. Avoid simultaneous manual editing. Host commands and server-side checks are separate. A missing original output can prevent automatic return, so track routing now requires an updated Edit Task with `routeCheck`.
+
+Для возврата микса остановите транспорт. Вызовите restore с preview=true, проверьте все строки и пропуски, особенно мониторинг и solo. После одобрения повторите restore в том же соединении с preview=false, confirm=true и возвращённым planId. Срок действия 120 секунд. При ошибке заново запросите diff. Прямой вызов с одним подтверждением больше не поддерживается.
+
+## Signal checks · Проверка сигнала
+
+1. Call `live_session_check` with `{}`. A fresh heartbeat and a visible route do not establish that audio is audible. Slot indices cannot identify stream labels by themselves.
+2. In full mode run `inspector_preflight` with `{"pre":{"point":"COMP_PRE"},"post":{"point":"COMP_POST"},"seconds":3}` during an authorized pass on a single path. Choose IDs for duplicate labels. A service may be started. No transport command is issued.
+3. Review the warnings and use the same arguments with `inspector_compare`. Check alignment and refusal first. `monitorTrimDb` suggests attenuation only. `postTrimDb` remains the signed analytical offset. `bandDeltas9` and `midrangeDelta250to2000` are POST minus PRE. Pure mid or pure side has no finite Side/Mid ratio. Original filtered bands are unchanged.
+
+Для проверки ширины смотрите `bands9` и `midrange250to2000`. Разница уровней между точками может быть обычным усилением. Оценка относительного ослабления не заменяет показания компрессора.
 
 ## A repeatable A/B
 
 Start with `audio_latest_mixdown` and inspect the file, age and source. For a deliberate archive operation in full mode request `{"saveVersion":true,"archiveMode":"copy","confirm":true}` after obtaining approval. The MCP default preserves the export. An explicit `move` removes the source after saving the version. Keep one writer per folder. Use `audio_mixdown_versions` with `{"action":"compare","from":"v1","to":"v2","sections":[{"name":"hook","start":12,"end":18,"referenceStart":12}]}`. Verify the sections represent the same music.
 
 ## Tuning and doubles
+
+Use `role="drums"` for rhythm only. Compare `overall.tempoConsensus.candidates` across sections. The score is a heuristic, not a probability. A near tie is marked ambiguous. Near ±50 cents, tuning wraps to the adjacent semitone. An ambiguous reference suppresses automatic tuning recommendations. Verify note names manually.
+
+Для барабанов укажите роль `drums`. Оценка темпа учитывает несколько повторов и варианты по стемам. При близких оценках проверьте удвоенный темп. Если `tuningBoundaryAmbiguous` истинно, проверьте соседнюю ноту и строй вручную.
 
 Give `audio_harmonic_audit` aligned exports with an identical time origin. For example, `{"sources":[{"role":"instrumental","file":"beat.wav"},{"role":"vocal","file":"lead.wav"}],"duration":20}`. Use absolute paths in your client. Check the estimated A4, confidence, key changes and tuning conflicts before trying pitch correction. Try `vocal_analyze` with `{"file":"lead.wav","doubles":["take.wav"],"checks":["alignment","sibilance"]}`. Source clips from a saved song do not reproduce the processed mixer or edit timing. Use aligned exports for timing decisions.

@@ -642,7 +642,8 @@ test('mix snapshot: save, change a channel volume, restore brings it back', asyn
   try {
     await call('setChannel', { channel: testChannel.label, field: 'volume', value: v0 > 0.5 ? 0.25 : 0.75 });
   } finally {
-    const r = await mixSnapshot(call, { action: 'restore', name: 'live test' }, { dir });
+    const {planId}=await mixSnapshot(call,{ action:'restore',name:'live test',preview:true },{dir});
+    const r=await mixSnapshot(call,{action:'restore',name:'live test',preview:false,confirm:true,planId},{dir});
     assert.ok(r.changes.includes(`${testChannel.label} volume`), JSON.stringify(r.changes));
   }
   assert.equal((await call('channels')).find((c) => c.label === testChannel.label).volume, v0);

@@ -7,6 +7,8 @@ import soundfile as sf
 from scipy import signal
 import pyloudnorm as pyln
 from sections import events
+from compare import spectrum
+from analyze import peaks
 
 EDGES = [20, 60, 200, 500, 2000, 5000, 10000, 20000]
 NAMES = ['sub', 'bass', 'lowMid', 'mid', 'presence', 'sibilance', 'air']
@@ -36,6 +38,12 @@ def metrics(x, sr, mode='compare'):
                crestDb=peak-float(db(rms(x))) if rms(x)>1e-10 else None,
                lufs=float(level) if np.isfinite(level) else None,
                clippedSamples=int((np.abs(x)>=1).sum()))
+    if mode in ('compare','spectrum','stereo','capture'):
+        # Keep the original filtered bands. The additional grid uses the
+        # exact same Welch estimator and mono convention as WAV comparisons.
+        lr = np.repeat(x, 2, axis=1) if x.shape[1] == 1 else x
+        out['bands9'], out['midrange250to2000'] = spectrum(lr, sr)
+        out['truePeakDbtp'] = peaks(x, sr, out['lufs'])['truePeakDbtp']
     if mode in ('compare','spectrum','capture'):
         bands = {}
         for name, lo, hi in zip(NAMES, EDGES, EDGES[1:]):
@@ -126,6 +134,18 @@ def compare(a,b,sr,ends,limit):
         return y-x if None not in (x,y) else None
     bands={k:post['bands'][k]['rmsDb']+trim-pre['bands'][k]['rmsDb']
            for k in NAMES if min(pre['bands'][k]['rmsDb'],post['bands'][k]['rmsDb'])>-100}
+    def spatial_delta(before, after):
+        if not before or not after:
+            return None
+        return {key: round(after[key] - before[key], 4)
+                if before[key] is not None and after[key] is not None else None
+                for key in ('shareDb', 'sideToMidDb', 'correlation', 'monoDeltaDb')}
+    common = min(m['lufs'] + min(0, -1 - m['truePeakDbtp']) for m in (pre, post))
+    result.update(
+        postMinusPreLu=-trim,
+        monitorTrimDb={k: common - v['lufs'] for k, v in [('pre', pre), ('post', post)]},
+        bandDeltas9={k: spatial_delta(v, post['bands9'][k]) for k, v in pre['bands9'].items()},
+        midrangeDelta250to2000=spatial_delta(pre['midrange250to2000'], post['midrange250to2000']))
     flags=[]
     if post['clippedSamples']: flags.append('post_full_scale')
     if polarity<0: flags.append('polarity_reversed')

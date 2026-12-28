@@ -34,6 +34,7 @@ import { gridBeats } from './grid.js';
 import { GROOVE_PRESET_NAMES, applyGrooveToOps, inferCreatePartBounds, resolveGrooveConfig } from './groove.js';
 import { allowed, access, parseMode } from './modes.js';
 import { demo, liveAudit } from './mix-audit.js';
+import {sessionCheck} from './session-check.js';
 import { makeReview } from './review.js';
 import { collectMeters } from './meters.js';
 import { compareWindows } from './compare.js';
@@ -75,8 +76,8 @@ tool('studio_guide','Start here. Local features, enabled tools, how to get updat
   guard(({show_all=false,language='en'})=>({
     version,mode, enabled:catalog.filter(t=>t.enabled).length,
     tools:catalog.filter(t=>t.enabled || show_all),
-    firstSteps:language==='ru' ? ['studio_demo для тренировки','live_status для проверки моста','live_mix_audit для проверки маршрутов','audio_compare_windows для A/B двух WAV'] :
-      ['Try studio_demo offline','Check live_status','Inspect live_mix_audit','Compare two WAVs with audio_compare_windows'],
+    firstSteps:language==='ru' ? ['studio_demo для тренировки','live_session_check для проверки сеанса','live_mix_audit для проверки маршрутов','audio_compare_windows для A/B двух WAV'] :
+      ['Try studio_demo offline','Check live_session_check','Inspect live_mix_audit','Compare two WAVs with audio_compare_windows'],
     limits:language==='ru' ? 'Проверка маршрутов не слушает звук. Для ASIO используй Inspector в full или экспорт WAV. В режиме full прямые команды меняют проект без предпросмотра.' :
       'Routing metadata is not an audio measurement. Use Inspector in full mode or exported WAVs for ASIO. Full mode includes direct editing without preview.',
     project:'https://github.com/luvdoping/studio-pro-mcp',
@@ -84,6 +85,10 @@ tool('studio_guide','Start here. Local features, enabled tools, how to get updat
       'See ROADMAP.md and CHANGELOG.md. Watch GitHub Releases. Updates are manual.',
   })));
 tool('studio_demo','Run an offline routing example on four synthetic channels. No song or host access.',{},guard(demo));
+tool('live_session_check','Check transport, bridge capabilities, armed tracks, automation, Inspector slots and resident heartbeat without audio or project names. Indexes only. No edits.',{},
+  guard(()=>withMailbox(()=>sessionCheck(call,bridgeStatus)).catch(() => ({
+    connected:null,issues:['session_check_failed'],next:'Repeat live_status and check the active document.'
+  }))));
 tool('live_mix_audit','Inspect the open mixer for active parallel routes, cycles, duplicate labels, long insert chains, solos, armed tracks and writing automation. No edits. Index-only by default.',
   {include_names:z.boolean().optional()}, guard(a=>withMailbox(()=>liveAudit(call,{includeNames:a.include_names===true}))));
 const review = makeReview(call,bridgeStatus);
@@ -106,7 +111,7 @@ import {describeChannels,resolveChannel} from './channels.js';
 import {auditRack} from './mix-review.js';
 import {inspectorTools} from './inspector.js';
 import {vocalAnalyze, VOCAL_CHECKS} from './vocal.js';
-const reads = new Set(('vocal_analyze audio_detect_key audio_detect_chords audio_detect_notes audio_harmonic_audit inspector_status inspector_list inspector_analyze inspector_compare audio_mixdown_versions live_routing live_search_effects live_check_slot audio_mixdown live_status live_channels live_song live_tracks live_notes live_markers live_meters live_inserts live_plugins live_sends live_plugin_params live_plugin_knobs_scan live_list_commands live_macros live_changes audio_capabilities').split(' '));
+const reads = new Set(('vocal_analyze audio_detect_key audio_detect_chords audio_detect_notes audio_harmonic_audit inspector_preflight inspector_status inspector_list inspector_analyze inspector_compare audio_mixdown_versions live_routing live_search_effects live_check_slot audio_mixdown live_status live_channels live_song live_tracks live_notes live_markers live_meters live_inserts live_plugins live_sends live_plugin_params live_plugin_knobs_scan live_list_commands live_macros live_changes audio_capabilities').split(' '));
 const indexed = new Set(('live_plugin_preset inspector_bind live_check_slot live_set_channel live_set_automation live_inserts live_sends live_set_send live_bypass_insert live_plugin_params live_plugin_knobs_scan live_plugin_knob live_plugin_automation live_set_plugin_param live_plugin_snapshot live_write_automation').split(' '));
 const selector = z.object({label:z.string().min(1),index:z.number().int().min(0).optional(),
   kind:z.enum(['track','bus','fx','main','unknown']).optional()}).strict();
@@ -126,7 +131,7 @@ function needsConfirm(name,a) {
     case 'inspector_bind': case 'live_append_chain': case 'live_plugin_knob': case 'live_plugin_automation': return a.preview === false;
     case 'live_transport': return a.action !== 'stop';
     case 'live_events': case 'live_takes': return !!a.action && a.action !== 'list';
-    case 'live_mix_snapshot': return !['list','diff'].includes(a.action);
+    case 'live_mix_snapshot': return a.action==='save' || (a.action==='restore' && a.preview!==true);
     case 'live_plugin_snapshot': return a.action !== 'list';
     case 'live_time_signature': case 'live_tempo': return a.action !== 'at';
     case 'live_arranger': return a.action !== 'sections';
@@ -181,9 +186,11 @@ function register(name,description,schema,handler) {
     if (name==='inspector_analyze' && args.mode==='capture' && args.confirm!==true)
       return fail('Saving audio requires confirm=true');
     if (name==='audio_analyze') args={...args,plot:args.plot===true};
+    if (name==='live_mix_snapshot' && args.action==='restore' && args.preview!==true &&
+        (args.preview!==false || !args.planId)) return fail('Restore needs preview=true first, then preview=false, planId and confirm=true');
     if (needsConfirm(name,args) && args.confirm !== true) return fail('Requires confirm=true: '+name);
     const {confirm,...a} = args;
-    if (['live_plugin_preset','inspector_bind','live_route_plan','live_gain_plan','live_plugin_knob','live_plugin_automation'].includes(name)) a.confirm=confirm;
+    if (['live_mix_snapshot','live_plugin_preset','inspector_bind','live_route_plan','live_gain_plan','live_plugin_knob','live_plugin_automation'].includes(name)) a.confirm=confirm;
     if (a.from_seconds !== undefined && a.from_bars !== undefined) return fail('Specify one start position');
     if (a.position_seconds !== undefined && a.position_bars !== undefined) return fail('Specify one position');
     if (name === 'live_set_loop' && typeof a.start === 'number' && typeof a.end === 'number' && a.end <= a.start)
@@ -659,7 +666,7 @@ import { fileURLToPath as harmonyPath } from 'node:url';
 const harmonicTools = ['audio_detect_key','audio_detect_chords','audio_detect_notes','audio_harmonic_audit'];
 const harmonicSource = z.object({
   file:z.string().min(1).max(900).describe('Local DAW WAV or Inspector capture, aligned to the same origin'),
-  role:z.enum(['mix','instrumental','bass','harmony','vocal']).default('mix'),
+  role:z.enum(['mix','instrumental','bass','harmony','vocal','drums']).default('mix'),
   name:z.string().max(80).optional(),
 });
 for (const name of harmonicTools) {
@@ -671,8 +678,8 @@ for (const name of harmonicTools) {
       overrideKey:z.string().regex(/^(?:[A-G]|[ACDFG]#) (Major|Minor)$/).optional()} : {}),
   };
   register(name, audit ?
-    'Compare aligned stems/mix, estimate key, tuning, Auto-Tune, BPM and outside notes. Reference priority instrumental > harmony+bass > mix > vocal. No DAW edits.' :
-    name==='audio_detect_key' ? 'Estimate global and section keys, A4 Hz, cents, BPM and Auto-Tune for a file.' :
+    'Compare aligned stems/mix, estimate key, tuning, Auto-Tune, BPM and outside notes. Use drums for tempo only. Check tempoConsensus alternatives, tuningBoundaryAmbiguous and confidence. Key priority instrumental > harmony+bass > mix > bass > vocal. No DAW edits.' :
+    name==='audio_detect_key' ? 'Estimate global and section keys, A4 Hz, cents, BPM candidates and Auto-Tune for a file. Role drums is rhythm only.' :
     name==='audio_detect_notes' ? 'Estimate low notes in mix/bass or dominant pitches in isolated vocal/harmony. Seconds, MIDI pitch.' :
     'Estimate major/minor triads with timestamps for a WAV.',
     schema, guard(async ({start,duration,...input}) => {
@@ -958,9 +965,15 @@ register(
 
 register(
   'live_mix_snapshot',
-  "Save the whole mix of the running song under a name (every channel's volume, pan, mute, solo, input monitoring, and each send's level and mute), compare it with the current mix using diff (no writes), restore it later, or list snapshots. Requires a saved document. Restore sets only what differs. Record-arm and automation mode are not included. Mixer changes are not reverted by one live_undo; restore a snapshot instead.",
-  { action: z.enum(['save', 'restore', 'diff', 'list']), name: z.string().optional() },
-  guard((a) => mixSnapshot(call, a)),
+  'List, save or diff mix snapshots. Restore requires stopped transport and protocol 2. First use restore with name and preview=true. Show diff, skipped channels, solo and monitor risks. After approval repeat with preview=false, confirm=true and planId within 120s. Check complete and skipped. No automatic rollback. No plug-in, routing, arm or automation restore.',
+  { action:z.enum(['save','restore','diff','list']), name:z.string().min(1).optional(),
+    preview:z.boolean().optional(), planId:z.string().uuid().optional() },
+  async a=>{
+    try {
+      const result=await mixSnapshot(call,a);
+      return result.complete===false ? {...json(result),isError:true} : json(result);
+    } catch (e) { return fail(e.message); }
+  },
 );
 
 register(
@@ -1009,7 +1022,7 @@ register(
 
 register(
   'live_track_edit',
-  'Edit a track by exact name in the running Studio One: rename (and its mixer channel), color ("#rrggbb"), remove, move (reorder: put it just before or after another track; both at the top level, not inside a folder), route (send its channel\'s output to a bus or output, by channel name), folder (move it into a folder track, creating it with create: true; the folder is expanded so the track stays visible to these tools), or renameEvents (name every event on it, numbered in time order if asked). Rename and colour are not on the undo stack; route is set back by routing to the "before" channel the result gives; remove, move, folder and renameEvents undo with live_undo. The track selection is kept. Move, route, folder and renameEvents run through the MCP Track Edit task installed with the device.',
+  'Edit a track by exact name in the running Studio One: rename (and its mixer channel), color ("#rrggbb"), remove, move (reorder: put it just before or after another track; both at the top level, not inside a folder), route (send its channel\'s output to a bus or output, by channel name), folder (move it into a folder track, creating it with create: true; the folder is expanded so the track stays visible to these tools), or renameEvents (name every event on it, numbered in time order if asked). Rename and colour are not on the undo stack; route checks original and requested outputs via updated MCP Track Edit before changing a stopped session; remove, move, folder and renameEvents undo with live_undo. The track selection is kept. Move, route, folder and renameEvents run through the MCP Track Edit task installed with the device.',
   {
     track: z.string(),
     kind: z.enum(['audio', 'instrument']).optional().describe('When two tracks share the name (an audio stem and its MIDI render): which one'),

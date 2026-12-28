@@ -257,3 +257,13 @@ test('renameMarker by number; eval is off without allowEval', () => {
   assert.deepEqual(s.log, [['rename', 'Drop']]);
   assert.match(results[1].error, /eval is disabled/);
 });
+
+test('routeCheck never connects and excludes missing, duplicate and inputless outputs',()=>{
+  const t=load(),s=studio();
+  const channels=[{label:'Bus',input:{}},{label:'Bus',input:{}},{label:'Main'},{label:'FX',input:{}}];
+  s.context.functions.root.environment.find=()=>({getChannelList:()=>({numChannels:channels.length,getChannel:i=>channels[i]})});
+  t.request([{op:'routeCheck',targets:['Bus','Main','FX','Missing']}]);
+  t.task.performEdit(s.context);
+  assert.deepEqual(t.result().results[0].available,['FX']);
+  assert.deepEqual(s.connected,[]);
+});

@@ -2,7 +2,7 @@ import {sleep} from './settle.js';
 import {randomUUID} from 'node:crypto';
 import {describeChannels,resolveChannel} from './channels.js';
 import {bridgeStatus} from './bridge.js';
-import {addBus,trackTask} from './tracks.js';
+import {addBus,trackTask,checkRouteTargets} from './tracks.js';
 import {liveEvents} from './events.js';
 
 const plans=new Map();
@@ -25,7 +25,7 @@ function phase(a,state,levels){
 }
 async function safe(call){
   const {transport:t}=await call('song');
-  if(!t||t.recording||t.playing) throw Error('Stop transport before editing');
+  if(t?.recording!==false || t.playing!==false) throw Error('Stop transport before editing');
 }
 const named=(rows,label)=>rows.filter(c=>c.label===label);
 export function graph(rows){
@@ -119,6 +119,9 @@ export async function routePlan(call,a){
   }
   const result={...phase(a,['route',wiring(rows),create,ordered]),create,changes:ordered};
   if(a.preview) return result;
+  await safe(call);
+  const existing=ordered.flatMap(s=>[s.before,s.after]).filter(x=>!create.some(b=>b.name===x));
+  await checkRouteTargets(call,[...create.map(s=>s.before),...existing]);
   const applied=[];
   let expected=wiring(rows);
   try{
@@ -133,7 +136,11 @@ export async function routePlan(call,a){
         if(named(fresh,added[0]).length!==1 || (added[0]!==step.name&&named(fresh,step.name).length))
           throw Error('Generated bus label collision');
         if(added[0]!==step.name) await call('setChannelLabel',{channel:added[0],name:step.name});
-      }else await trackTask(call,{op:'route',channel:step.channel,to:step.after});
+      }else {
+        await checkRouteTargets(call,[step.before,step.after]);
+        await safe(call);
+        await trackTask(call,{op:'route',channel:step.channel,to:step.after});
+      }
       const next=await routing(call);
       const src=named(next.rows,step.track??step.channel);
       if(src.length!==1||src[0].output!==step.after||next.cycles.length||next.unresolved.length||
@@ -158,7 +165,7 @@ async function peaks(call,rows){
 // Only the confirmed apply phase can start the optional audible check.
 async function replayReady(call){
   const {transport:t}=await call('song');
-  if(!t||t.recording||t.playing||t.loop||t.preroll||t.precount||t.autopunch?.any||
+  if(t?.recording!==false||t.playing!==false||t.loop||t.preroll||t.precount||t.autopunch?.any||
     !Number.isFinite(t.position?.seconds)) throw Error('Verification needs stopped, linear playback');
   return t.position.seconds;
 }

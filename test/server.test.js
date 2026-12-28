@@ -61,7 +61,7 @@ test('exposes the song, live and audio tools', async () => {
     'live_set_channel', 'live_set_loop', 'live_set_plugin_param', 'live_set_send', 'live_set_transport', 'live_show', 'live_song', 'live_status', 'live_takes', 'live_tempo', 'live_time_signature', 'live_track_edit', 'live_track_state',
     'live_tracks', 'live_transport', 'live_undo', 'live_write_automation',
     'song_diff', 'song_history', 'song_list', 'song_read',
-    'vocal_analyze','studio_demo','studio_guide','live_mix_audit','live_mixer_review','audio_compare_windows',
+    'vocal_analyze','studio_demo','studio_guide','live_mix_audit','live_mixer_review','live_session_check','inspector_preflight','audio_compare_windows',
   ].sort());
 });
 

@@ -93,10 +93,48 @@ def tempo(x):
     peaks = peaks[(peaks>=15)&(peaks<=50)]
     if not len(peaks):
         return None
-    i = peaks[np.argmax(ac[peaks])]
-    a,b,c = ac[i-1:i+2]
-    bpm = round(float(3000/(i+.5*(a-c)/(a-2*b+c))),1)
-    return dict(bpm=bpm, half=bpm/2, double=bpm*2)
+    def period(j):
+        a,b,c = ac[j-1:j+2]
+        return float(j + .5*(a-c)/(a-2*b+c))
+
+    def candidate(i):
+        # A single 20 ms onset bin can move the estimate by several BPM.
+        # Fit repeated peaks, keeping the coarse lag if they disagree.
+        coarse = period(i)
+        repeats = []
+        for k in range(2, 13):
+            center = round(k*coarse)
+            radius = min(int(i//4), 1+k//3)
+            if center+radius >= len(ac)-1 or center > len(ac)*.6:
+                break
+            j = center-radius + np.argmax(ac[center-radius:center+radius+1])
+            if ac[j] > max(ac[0]*.12, ac[j-1], ac[j+1]):
+                repeats.append((k, period(j)/k))
+        support = [(k,p) for k,p in repeats if k>=4]
+        matched = 0
+        if len(support)>=3:
+            median = float(np.median([p for k,p in support]))
+            agreement = [(k,p) for k,p in support if abs(p-median)*k<=.75]
+            if len(agreement)>=max(3,len(support)*.7) and abs(median-coarse)<.6:
+                coarse = sum(k*k*p for k,p in agreement)/sum(k*k for k,p in agreement)
+                matched = len(agreement)
+        # Repeated accents at multiples of a beat help distinguish a
+        # dotted pulse from the quarter-note grid. Keep alternatives visible.
+        score, weight = 0., 0.
+        for mult, w in [(1,1.),(2,.8),(4,1.4),(8,.7)]:
+            j=round(mult*coarse)
+            if j>len(ac)*.6:
+                continue
+            score += w*max(0., float(ac[j-1:j+2].max()/ac[0]))
+            weight += w
+        return dict(bpm=round(3000/coarse,1), score=round(score/weight,4),
+                    refined=bool(matched), supportingLags=matched)
+
+    ranked = sorted((candidate(p) for p in peaks), key=lambda r:-r['score'])
+    best = ranked[0]
+    bpm = best['bpm']
+    return dict(**best, half=bpm/2, double=bpm*2, candidates=ranked[:4],
+                ambiguous=len(ranked)>1 and best['score']-ranked[1]['score']<.06)
 
 
 def features(frames,role):
@@ -157,6 +195,10 @@ def analyze(src,start,duration):
         raise ValueError("Unverified Windows mix")
     frames,x = measure(path,start,duration)
     role = src.get("role","mix")
+    if role == 'drums':
+        return dict(name=src.get("name",path.name),role=role,seconds=len(frames)/10,
+                    tuning=dict(cents=None,a4Hz=None),tempo=tempo(x),key=None,
+                    confidence='insufficient',notes=[],noteCount=0), np.zeros((len(frames),12))
     c,line,tuning = features(frames,role)
     notes = events(line,start,3)
     for e in notes:
@@ -187,10 +229,55 @@ def draft(key):
     return result
 
 
+def tuning_reference(offsets):
+    # Cents are measured modulo a semitone. Across the +/-50 boundary
+    # use the shortest covering arc and withhold the absolute key mapping.
+    if not offsets:
+        return None, False, False
+    points = np.sort(np.mod(offsets,100))
+    gaps = np.diff(np.r_[points,points[0]+100])
+    spread = 100 - float(max(gaps))
+    if spread > 12 + 1e-8:
+        return None, True, False
+    # Low fundamentals can cross the wrap point with small estimation
+    # errors even when the reported offsets have the same sign.
+    if np.ptp(offsets)>50 or max(abs(v) for v in offsets)>=48:
+        return None, False, True
+    return float(np.median(offsets)), False, False
+
+
+def tempo_consensus(reports):
+    # Prefer percussive stems as the metrical anchor. Only observed peaks
+    # vote, not mechanically generated half/double labels.
+    usable = [r for r in reports if r.get('tempo') and r['role']!='vocal']
+    if not usable:
+        return None
+    def weight(r):
+        return {'drums': 2., 'mix': 1.5, 'instrumental': 1.5}.get(r['role'],1.)
+    anchor = max(usable,key=weight)
+    ranked = []
+    for option in anchor['tempo']['candidates']:
+        bpm = option['bpm']
+        votes = []
+        for source in usable:
+            match = next((p for p in source['tempo']['candidates']
+                          if abs(p['bpm']-bpm)<=max(.5,bpm*.01)),None)
+            if match:
+                votes.append((weight(source),match))
+        score = sum(w*p['score'] for w,p in votes)/sum(map(weight,usable))
+        ranked.append(dict(bpm=bpm,score=round(score,4),support=len(votes)))
+    ranked.sort(key=lambda c:-c['score'])
+    best = ranked[0]
+    return dict(bpm=best['bpm'], anchorRole=anchor['role'], sources=len(usable),
+                candidates=ranked, ambiguous=best['support']*2<=len(usable) or
+                (len(ranked)>1 and best['score']-ranked[1]['score']<.06))
+
+
 def run(args):
     start = args.get("start",0)
     pairs = [analyze(s,start,args.get("duration",300)) for s in args["sources"]]
     reports = [r for r,c in pairs]
+    pulse = tempo_consensus(reports)
     # Reference hierarchy avoids counting the same material twice.
     groups = [("instrumental",),("harmony","bass"),("mix",),("bass",),("vocal",)]
     for roles in groups:
@@ -198,7 +285,7 @@ def run(args):
         if selected and any(r["role"]==roles[0] for r,h in selected):
             break
     if not selected:
-        return dict(sources=reports,overall=dict(key=None,confidence="insufficient"),autoTune=None)
+        return dict(sources=reports,overall=dict(key=None,confidence="insufficient",tempoConsensus=pulse),autoTune=None)
     c = np.zeros((max(len(h) for r,h in selected),12))
     offsets = []
     for r,h in selected:
@@ -206,6 +293,7 @@ def run(args):
         if r["tuning"]["cents"] is not None:
             offsets.append(r["tuning"]["cents"])
     overall = identify(c)
+    overall["tempoConsensus"] = pulse
     overall["basedOn"] = [r["name"] for r,h in selected]
     overall["sections"] = [dict(start=start+i/10,end=start+min(i+150,len(c))/10,
                                 **identify(c[i:i+150])) for i in range(0,len(c),150)]
@@ -213,18 +301,21 @@ def run(args):
     overall["possibleKeyChange"] = len(changes)>1
     seq = chords(c,start)
     overall.update(chords=seq[:120],chordCount=len(seq))
-    ref = None
-    if offsets and np.ptp(offsets)<=12:
-        ref = float(np.median(offsets))
+    ref, conflict, ambiguous = tuning_reference(offsets)
+    overall["tuningBoundaryAmbiguous"] = ambiguous
     overall["referenceCents"] = ref
     overall["referenceA4Hz"] = round(440*2**(ref/1200),2) if ref is not None else None
-    overall["tuningConflict"] = bool(offsets and np.ptp(offsets)>12)
+    overall["tuningConflict"] = conflict
     out = dict(sources=reports,overall=overall,autoTune=None,
                caution="Scores are heuristic. Tuning is relative to nearest semitone. Review sustained outside notes by ear.")
-    if overall["key"]:
+    if ambiguous:
+        out["caution"] += " Tuning is near the semitone boundary. Verify note names and A4 by ear."
+    if overall["key"] and not ambiguous:
         for r in reports:
+            if r['role']=='drums':
+                continue
             if ref is not None and r["tuning"]["cents"] is not None:
-                r["deltaCents"] = round(r["tuning"]["cents"]-ref,2)
+                r["deltaCents"] = round((r["tuning"]["cents"]-ref+50)%100-50,2)
             r["outsideScale"] = [e for e in r["notes"] if e["end"]-e["start"]>=.49
                                  and NAMES[e["value"]%12] not in overall["scale"]][:20]
         if (overall["confidence"] in ("high","medium") and roles!=("vocal",)

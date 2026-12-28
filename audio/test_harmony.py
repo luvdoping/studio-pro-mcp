@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 import numpy as np
 import soundfile as sf
-from harmony import run, tempo
+from harmony import run, tempo, tuning_reference, tempo_consensus
 
 
 class HarmonyTests(unittest.TestCase):
@@ -59,6 +59,49 @@ class HarmonyTests(unittest.TestCase):
         Path(src["file"]+".source.json").touch()
         with self.assertRaises(ValueError):
             run(dict(sources=[src]))
+
+    def test_semitone_boundary(self):
+        self.assertEqual(tuning_reference([49,-49]),(None,False,True))
+        self.assertEqual(tuning_reference([49,49]),(None,False,True))
+        self.assertEqual(tuning_reference([38,-38]),(None,True,False))
+        a = self.source([[60,64,67]]*5,440*2**(49/1200),"harmony")
+        b = self.source([[36]]*5,440*2**(-49/1200),"bass")
+        result = run(dict(sources=[a,b]))
+        self.assertTrue(result['overall']['tuningBoundaryAmbiguous'])
+        self.assertFalse(result['overall']['tuningConflict'])
+        self.assertIsNone(result['overall']['referenceCents'])
+        self.assertIsNone(result['autoTune'])
+        self.assertNotIn('outsideScale',result['sources'][1])
+
+    def test_detune_grid(self):
+        for cents in [-45,-38,-15,0,20,38,45]:
+            src = self.source([[62,65,69],[67,70,74],[69,72,76],[62,65,69]],440*2**(cents/1200))
+            estimate=run(dict(sources=[src]))['overall']['referenceCents']
+            self.assertAlmostEqual(estimate,cents,delta=.4)
+
+    def test_fractional_pulse(self):
+        for bpm in [78,98,118,136,157,175]:
+            attacks=np.zeros(1500)
+            attacks[np.rint(np.arange(0,1499,3000/bpm)).astype(int)]=1
+            r=tempo(attacks)
+            self.assertTrue(r['refined'])
+            self.assertAlmostEqual(r['bpm'],bpm,delta=.25)
+
+    def test_percussion_and_consensus(self):
+        src = self.source([[60,64,67]]*5,role='drums')
+        result = run(dict(sources=[src]))
+        self.assertIsNone(result['overall']['key'])
+        self.assertIsNone(result['sources'][0]['tuning']['cents'])
+        self.assertIsNone(result['autoTune'])
+        def source(role, choices):
+            return dict(role=role,tempo=dict(candidates=[dict(bpm=b,score=s) for b,s in choices]))
+        reports=[source('harmony',[(196,.6),(98,.55)]),source('drums',[(98,.7),(196,.5)]),
+                 source('bass',[(97.9,.45)]),source('vocal',[(196,.9)])]
+        result=tempo_consensus(reports)
+        self.assertEqual(result['bpm'],98)
+        self.assertEqual(result['candidates'][0]['support'],3)
+        self.assertFalse(result['ambiguous'])
+        self.assertTrue(tempo_consensus(reports[:1])['ambiguous'])
 
     def test_bpm(self):
         self.assertEqual(tempo((np.arange(1000)%25==0).astype(float))["bpm"],120)
