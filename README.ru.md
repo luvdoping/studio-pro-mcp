@@ -1,12 +1,22 @@
-# Studio Pro MCP
+<h1 align="center">🎛️ Studio Pro MCP</h1>
 
-**Куда дважды приходит вокал? Что пропадёт в моно? Какой станет громкость после правки?**
+<p align="center"><b>Fender Studio Pro 8 · Studio One</b><br>Задавай вопросы о миксе. Проверяй правки до применения. Управляй сессией.</p>
 
-Локальный MCP-сервер для Fender Studio Pro 8 и Studio One. Ассистент видит доступные каналы, посылы и плагины, сравнивает два WAV и может показать правку до её применения.
+<p align="center">
+  <a href="https://github.com/luvdoping/studio-pro-mcp/releases"><img alt="v0.5.0-rc.1" src="https://img.shields.io/badge/v0.5.0--rc.1-6840C8?style=for-the-badge"></a>
+  <a href="docs/TOOLS.md"><img alt="67 команд" src="https://img.shields.io/badge/67%20%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4-146B81?style=for-the-badge"></a>
+  <a href="ROADMAP.md"><img alt="В разработке" src="https://img.shields.io/badge/%D0%92%20%D1%80%D0%B0%D0%B7%D1%80%D0%B0%D0%B1%D0%BE%D1%82%D0%BA%D0%B5-137559?style=for-the-badge"></a>
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/MIT-34384C?style=for-the-badge"></a>
+</p>
 
-**0.5.0-rc.1** · [English](README.md) · [Каталог 67 команд](docs/TOOLS.md) · [План развития](ROADMAP.md) · [Изменения](CHANGELOG.md)
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a>　 /　 <a href="docs/TOOLS.md">Команды</a> · <a href="ROADMAP.md">План развития</a> · <a href="CHANGELOG.md">История версий</a></p>
 
-## Попробовать без студии
+Studio Pro MCP связывает ИИ-ассистента со студией через локальный сервер Model Context Protocol. Попроси его проследить путь вокала до мастера, найти двойную маршрутизацию или сравнить два WAV-экспорта. По умолчанию доступно только чтение.
+
+> [!NOTE]
+> **Проект будет обновляться.** Новые версии появятся в [Releases](https://github.com/luvdoping/studio-pro-mcp/releases). В [тестовой версии с 91 командой](https://github.com/luvdoping/studio-pro-mcp/pull/1) уже появились Audio Inspector для Windows и анализ высоты тона.
+
+## 🚀 Попробовать без студии
 
 Понадобятся Node.js 22 или 24 и Git. Если скачали ZIP, распакуйте его и начните с третьей команды в папке с `package.json`.
 
@@ -56,10 +66,27 @@ npm run demo
 - Проверены программная модель DAW, обмен с настоящим MCP-клиентом и синтетические WAV в Linux. Реальную DAW на Windows и macOS предстоит проверить.
 - Клиент может передать модели названия дорожек и пути. В публичные обсуждения отправляйте только искусственные примеры. [Подробнее](SECURITY.md).
 
-## Обновления
+## ⭐ Обновления
 
 Задачи и критерии готовности опубликованы в [плане](ROADMAP.md). Подпишитесь на **Watch → Custom → Releases** в GitHub. Если MCP пригодился, звезда поможет другим музыкантам найти его.
 
 Автообновления нет. Перед обновлением сделайте резервную копию. В чистой копии Git выполните `git pull --ff-only`, `npm ci` и `npm run setup -- --dry-run --yes`. Если мост изменился, после резервного копирования можно выполнить `npm run setup -- --replace-device`. Перезапустите DAW и проверьте `npm run doctor`. Снимки хранятся отдельно в папках версии 2. Старые автоматически не переносятся.
 
 Независимый форк [b4blue/fender-studio-mcp](https://github.com/b4blue/fender-studio-mcp) и [NeanderthalMan/studio-one-mcp](https://github.com/NeanderthalMan/studio-one-mcp). Авторы исходного кода — Борис Милькович и Адам Морган. [Лицензия MIT](LICENSE).
+
+---
+
+<h2 align="center">🎧 LUVDOPING</h2>
+
+<p align="center">Музыка и сведение · Автор этой версии Studio Pro MCP</p>
+
+<p align="center">
+  <a href="https://t.me/luvdoping"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-167AAF?style=for-the-badge&amp;logo=telegram&amp;logoColor=white"></a>
+  <a href="https://www.instagram.com/luvdoping/"><img alt="Instagram" src="https://img.shields.io/badge/Instagram-BB276A?style=for-the-badge&amp;logo=instagram&amp;logoColor=white"></a>
+  <a href="https://vk.com/luvdoping"><img alt="VK" src="https://img.shields.io/badge/VK-1265D4?style=for-the-badge&amp;logo=vk&amp;logoColor=white"></a>
+</p>
+
+<p align="center">Ищи LUVDOPING на площадках<br>
+  <a href="https://music.yandex.ru/search?text=LUVDOPING"><img alt="Яндекс Музыка" src="https://img.shields.io/badge/%D0%AF%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%20%D0%9C%D1%83%D0%B7%D1%8B%D0%BA%D0%B0-A64E08?style=for-the-badge"></a>
+  <a href="https://open.spotify.com/search/LUVDOPING/artists"><img alt="Spotify" src="https://img.shields.io/badge/Spotify-117641?style=for-the-badge&amp;logo=spotify&amp;logoColor=white"></a>
+</p>
